@@ -18,6 +18,11 @@ class SimulatedEquipment {
 
 	private boolean connected = true;
 
+	/** 逐漸偏移時，溫度比正常高多少。 */
+	private double temperatureOffset;
+
+	private boolean drifting;
+
 	private long lastSequence;
 
 	SimulatedEquipment(String id, String lineId) {
@@ -47,6 +52,19 @@ class SimulatedEquipment {
 
 	void setConnected(boolean connected) {
 		this.connected = connected;
+	}
+
+	void setDrifting(boolean drifting) {
+		this.drifting = drifting;
+		temperatureOffset = 0;
+	}
+
+	/** 每次讀取感測數值時呼叫，偏移中的設備每次多升高一點。 */
+	double nextTemperatureOffset(double step) {
+		if (drifting) {
+			temperatureOffset += step;
+		}
+		return temperatureOffset;
 	}
 
 	EquipmentEvent event(Type type, Instant occurredAt, Map<String, Object> data) {

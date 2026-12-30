@@ -44,7 +44,7 @@ class ScenarioControllerTest {
 	void listsAllScenarios() throws Exception {
 		mvc.perform(get(URL))
 			.andExpect(status().isOk())
-			.andExpect(jsonPath("$.length()").value(8))
+			.andExpect(jsonPath("$.length()").value(11))
 			.andExpect(jsonPath("$[1].name").value("equipment-down"));
 	}
 

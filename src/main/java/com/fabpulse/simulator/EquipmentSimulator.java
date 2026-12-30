@@ -29,6 +29,8 @@ class EquipmentSimulator {
 
 	private static final int FLAPS = 5;
 
+	private static final double DRIFT_PER_READING = 0.5;
+
 	private static final Map<String, Object> VACUUM_ALARM = Map.of("alarmCode", "VACUUM_LOW", "message",
 			"Vacuum pressure below threshold");
 
@@ -40,6 +42,8 @@ class EquipmentSimulator {
 
 	private final Map<String, SimulatedEquipment> fleet = new LinkedHashMap<>();
 
+	private final LotFlow lotFlow;
+
 	private boolean started;
 
 	private long tick;
@@ -49,6 +53,7 @@ class EquipmentSimulator {
 		this.publisher = publisher;
 		this.clock = clock;
 		properties.equipment().forEach(item -> fleet.put(item.id(), new SimulatedEquipment(item.id(), item.line())));
+		this.lotFlow = new LotFlow(properties.lots(), this::publish, clock.instant());
 		require(properties.targetEquipment());
 	}
 
@@ -69,6 +74,7 @@ class EquipmentSimulator {
 		if (tick % properties.statusChangeEvery() == 0) {
 			idleNextEquipment();
 		}
+		lotFlow.tick(fleet.values());
 	}
 
 	synchronized void trigger(Scenario scenario, String equipmentId) {
@@ -84,6 +90,9 @@ class EquipmentSimulator {
 			case OUT_OF_ORDER_EVENT -> sendOutOfOrder(target);
 			case RAPID_STATE_FLAPPING -> flap(target);
 			case INVALID_PAYLOAD -> sendInvalidPayloads(target);
+			case PROCESS_DRIFT -> target.setDrifting(true);
+			case WRONG_RECIPE -> lotFlow.useWrongRecipeOn(target.id());
+			case QUEUE_TIME_EXCEEDED -> lotFlow.strandNextCleanedLot();
 		}
 	}
 
@@ -102,10 +111,11 @@ class EquipmentSimulator {
 			return Map.of("temperature", 25.0, "pressure", 101.3);
 		}
 		double wave = Math.sin(tick / 10.0 + equipment.id().hashCode() % 10);
-		return Map.of("temperature", round(65 + 3 * wave), "pressure", round(12 + wave));
+		return Map.of("temperature",
+				round(65 + 3 * wave + equipment.nextTemperatureOffset(DRIFT_PER_READING)), "pressure", round(12 + wave));
 	}
 
-	/** 上一台恢復運轉，換下一台待機；停機或失聯的設備不變。 */
+	/** 上一台恢復運轉，換下一台待機；停機、失聯或正在加工的設備不變。 */
 	private void idleNextEquipment() {
 		List<SimulatedEquipment> equipment = List.copyOf(fleet.values());
 		int turn = (int) ((tick / properties.statusChangeEvery() - 1) % equipment.size());
@@ -113,13 +123,14 @@ class EquipmentSimulator {
 		equipment.stream()
 			.filter(item -> item.isConnected() && item.status() == Status.IDLE)
 			.forEach(item -> changeStatus(item, Status.RUN, Map.of()));
-		if (next.isConnected() && next.status() == Status.RUN) {
+		if (next.isConnected() && next.status() == Status.RUN && !lotFlow.isOccupied(next)) {
 			changeStatus(next, Status.IDLE, Map.of());
 		}
 	}
 
 	private void recover(SimulatedEquipment equipment) {
 		equipment.setConnected(true);
+		equipment.setDrifting(false);
 		if (equipment.status() == Status.DOWN) {
 			publish(equipment, Type.ALARM_CLEARED, Map.of("alarmCode", VACUUM_ALARM.get("alarmCode")));
 			changeStatus(equipment, Status.RUN, Map.of());

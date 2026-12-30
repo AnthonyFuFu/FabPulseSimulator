@@ -41,7 +41,30 @@ simulator:
     - { id: ETCH-03, line: LINE-03 }
     - { id: CVD-02, line: LINE-03 }
     - { id: CMP-02, line: LINE-03 }
-    - { id: LITHO-04, line: LINE-04 }
-    - { id: ETCH-04, line: LINE-04 }
+    - { id: WET-01, line: LINE-04 }
+    - { id: FURN-01, line: LINE-04 }
     - { id: PVD-02, line: LINE-04 }
     - { id: IMP-02, line: LINE-04 }
+  lots:
+    # 同時在生產的批次數；做完一批就補上新的一批
+    count: 6
+    # 每一步要回報幾次才完成，36 次約 3 分鐘
+    processing-ticks: 36
+    # 必須與後端 fabpulse.sql 的製程流程一致，依序為第 1 步到第 16 步
+    route:
+      - { group: WET, recipe: WET-PREOX }
+      - { group: FURN, recipe: FURN-PADOX }
+      - { group: CVD, recipe: CVD-SIN }
+      - { group: LITHO, recipe: LITHO-STI }
+      - { group: ETCH, recipe: ETCH-STI }
+      - { group: CVD, recipe: CVD-OXFILL }
+      - { group: CMP, recipe: CMP-STI }
+      - { group: LITHO, recipe: LITHO-WELL }
+      - { group: IMP, recipe: IMP-WELL }
+      - { group: WET, recipe: WET-PREGATE }
+      - { group: FURN, recipe: FURN-GATEOX }
+      - { group: CVD, recipe: CVD-POLY }
+      - { group: LITHO, recipe: LITHO-GATE }
+      - { group: ETCH, recipe: ETCH-GATE }
+      - { group: PVD, recipe: PVD-METAL }
+      - { group: CMP, recipe: CMP-METAL }

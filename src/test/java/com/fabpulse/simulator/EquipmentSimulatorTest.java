@@ -143,6 +143,21 @@ class EquipmentSimulatorTest {
 	}
 
 	@Test
+	void driftRaisesTemperatureUntilNormalOperation() {
+		trigger(Scenario.PROCESS_DRIFT);
+		for (int i = 0; i < 80; i++) {
+			simulator.tick();
+		}
+		assertThat(temperatures()).anyMatch(value -> value > 72);
+
+		trigger(Scenario.NORMAL_OPERATION);
+		for (int i = 0; i < 40; i++) {
+			simulator.tick();
+		}
+		assertThat(temperatures()).allMatch(value -> value <= 68);
+	}
+
+	@Test
 	void rejectsUnknownEquipment() {
 		assertThatThrownBy(() -> simulator.trigger(Scenario.EQUIPMENT_DOWN, "NOPE"))
 			.isInstanceOf(IllegalArgumentException.class);
@@ -162,6 +177,13 @@ class EquipmentSimulatorTest {
 		simulator.trigger(scenario, "ETCH-01");
 	}
 
+	private List<Double> temperatures() {
+		return ofEquipment("ETCH-01").stream()
+			.filter(event -> event.eventType() == Type.METRIC_REPORTED)
+			.map(event -> (Double) event.data().get("temperature"))
+			.toList();
+	}
+
 	private List<EquipmentEvent> ofEquipment(String id) {
 		return publisher.events.stream().filter(event -> event.equipmentId().equals(id)).toList();
 	}
@@ -170,7 +192,8 @@ class EquipmentSimulatorTest {
 		var properties = new SimulatorProperties(new SimulatorProperties.Mqtt("localhost", 1883, "", ""),
 				Duration.ofSeconds(5), 2, 4, scenario, "ETCH-01", Duration.ofMinutes(10),
 				List.of(new SimulatorProperties.Equipment("ETCH-01", "LINE-01"),
-						new SimulatorProperties.Equipment("CVD-01", "LINE-01")));
+						new SimulatorProperties.Equipment("CVD-01", "LINE-01")),
+				new SimulatorProperties.Lots(0, 1, List.of(new SimulatorProperties.Step("ETCH", "ETCH-STI"))));
 		return new EquipmentSimulator(properties, publisher, Clock.fixed(NOW, ZoneOffset.UTC));
 	}
 

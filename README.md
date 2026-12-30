@@ -42,6 +42,9 @@ curl -X POST http://localhost:8090/api/v1/scenarios/normal-operation
 | `out-of-order-event` | 較新的 RUN 先送達，較舊的 IDLE 後送達 |
 | `rapid-state-flapping` | 短時間內在 DOWN 與 RUN 之間切換 5 次 |
 | `invalid-payload` | 送出 4 種無法處理的訊息 |
+| `process-drift` | 指定設備的溫度逐漸升高，約 1 到 4 分鐘後超出管制界限，直到恢復正常 |
+| `wrong-recipe` | 指定設備的下一個批次使用錯誤的配方，後端會扣留這個批次 |
+| `queue-time-exceeded` | 下一個清洗完的批次不會進入爐管，約 10 到 15 分鐘後被扣留 |
 
 沒有指定設備時使用 ETCH-01。也可以用環境變數 `SIMULATOR_SCENARIO` 指定一啟動就執行的情境。
 
@@ -59,7 +62,9 @@ curl -X POST http://localhost:8090/api/v1/scenarios/normal-operation
 | `SIMULATOR_TARGET` | 情境沒有指定設備時使用的設備 | `ETCH-01` |
 | `SIMULATOR_EVENT_DELAY` | `delayed-event` 的延遲時間 | `10m` |
 
-設備清單在 `src/main/resources/application.yml`，必須與後端登記的設備一致，否則訊息會被拒收。
+同時有 6 個批次依製程流程在設備之間移動，每一步約 3 分鐘，做完就補上新的一批。
+
+設備清單與製程流程在 `src/main/resources/application.yml`，必須與後端 `fabpulse.sql` 一致，否則訊息會被拒收或批次被扣留。
 
 ## 測試
 
