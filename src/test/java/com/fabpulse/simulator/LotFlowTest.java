@@ -2,6 +2,7 @@ package com.fabpulse.simulator;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -129,7 +130,7 @@ class LotFlowTest {
 	}
 
 	@Test
-	void releasedLotGoesFirstAndFaster() {
+	void releasedLotGoesFirst() {
 		info = new DispatchInfo(Set.of(), Set.of(), Map.of("chip", new WaitingLot(1, true)), Set.of());
 		LotFlow flow = flow(2);
 		run(flow, 1);
@@ -137,14 +138,70 @@ class LotFlowTest {
 		run(flow, 2);
 
 		assertThat(reports).containsExactly("LOT_STARTED WET-01 chip 1 WET-PREOX", "LOT_COMPLETED WET-01 chip 1 WET-PREOX",
-				"LOT_STARTED FURN-01 chip 2 FURN-PADOX", "LOT_STARTED WET-01 " + FIRST + " 1 WET-PREOX",
-				"LOT_COMPLETED FURN-01 chip 2 FURN-PADOX");
+				"LOT_STARTED FURN-01 chip 2 FURN-PADOX", "LOT_STARTED WET-01 " + FIRST + " 1 WET-PREOX");
+	}
+
+	@Test
+	void stepsTakeTheirStandardTime() {
+		LotFlow flow = lotFlow(1, List.of(new Step("WET", "WET-PREOX", 20), new Step("FURN", "FURN-PADOX", 230)));
+		run(flow, 2);
+		assertThat(reports).last().asString().startsWith("LOT_STARTED FURN-01");
+
+		// 230 分鐘捨去成 3 次，在標準時間內出站
+		run(flow, 2);
+		assertThat(reports).hasSize(3);
+		run(flow, 1);
+		assertThat(reports).contains("LOT_COMPLETED FURN-01 " + FIRST + " 2 FURN-PADOX");
+	}
+
+	@Test
+	void furnaceProcessesWaitingLotsTogether() {
+		LotFlow flow = lotFlow(3, List.of(new Step("WET", "WET-PREOX", 60), new Step("FURN", "FURN-PADOX", 300)));
+		run(flow, 7);
+
+		// 第一批先進爐管，另外兩批等它出來後一起進去
+		assertThat(reports.subList(reports.indexOf("LOT_COMPLETED FURN-01 " + FIRST + " 2 FURN-PADOX"), reports.size()))
+			.containsSubsequence("LOT_STARTED FURN-01 " + SECOND + " 2 FURN-PADOX",
+					"LOT_STARTED FURN-01 LOT-260515100000-003 2 FURN-PADOX");
+	}
+
+	@Test
+	void cleaningWaitsWhileAnotherRecipeQueuesForTheFurnace() {
+		var route = List.of(new Step("WET", "WET-PREOX", 60), new Step("FURN", "FURN-PADOX", 300),
+				new Step("WET", "WET-PREGATE", 60), new Step("FURN", "FURN-GATEOX", 300));
+		LotFlow flow = lotFlow(0, route);
+		info = new DispatchInfo(Set.of(), Set.of(), Map.of("a", new WaitingLot(2, false)), Set.of());
+		run(flow, 1);
+		info = new DispatchInfo(Set.of(), Set.of(),
+				Map.of("b", new WaitingLot(2, false), "c", new WaitingLot(3, false)), Set.of());
+		run(flow, 4);
+		assertThat(reports).noneMatch(report -> report.contains("WET-PREGATE"));
+
+		// b 進爐管之後才開始清洗
+		run(flow, 2);
+		assertThat(reports).contains("LOT_STARTED FURN-01 b 2 FURN-PADOX")
+			.anyMatch(report -> report.startsWith("LOT_STARTED WET-01") && report.endsWith("WET-PREGATE"));
+	}
+
+	@Test
+	void delayedLotLeavesAfterTheOvertime() {
+		LotFlow flow = flow(1);
+		flow.delayNextTrackOut();
+		run(flow, 5);
+		assertThat(reports).hasSize(1);
+
+		run(flow, 1);
+		assertThat(reports).contains("LOT_COMPLETED WET-01 " + FIRST + " 1 WET-PREOX");
+
+		// 只影響一站
+		run(flow, 2);
+		assertThat(reports).contains("LOT_COMPLETED FURN-01 " + FIRST + " 2 FURN-PADOX");
 	}
 
 	@Test
 	void exposuresReportMaterialAndChangeItWhenUsedUpOrBlocked() {
-		var route = List.of(new Step("LITHO", "LITHO-STI"));
-		LotFlow flow = new LotFlow(new Lots(1, 1, 1, 2, route), this::record, Instant.parse("2026-05-15T10:00:00Z"));
+		var route = List.of(new Step("LITHO", "LITHO-STI", 60));
+		LotFlow flow = lotFlow(1, route);
 
 		run(flow, 3);
 		assertThat(materials).containsExactly("PR-260515100000-001", "PR-260515100000-001", "PR-260515100000-002");
@@ -155,8 +212,13 @@ class LotFlowTest {
 	}
 
 	private LotFlow flow(int count) {
-		var route = List.of(new Step("WET", "WET-PREOX"), new Step("FURN", "FURN-PADOX"));
-		return new LotFlow(new Lots(count, 2, 1, 2, route), this::record, Instant.parse("2026-05-15T10:00:00Z"));
+		return lotFlow(count, List.of(new Step("WET", "WET-PREOX", 120), new Step("FURN", "FURN-PADOX", 120)));
+	}
+
+	/** 每次回報間隔 1 分鐘，標準時間的 1 小時也是 1 分鐘，所以 120 分鐘的步驟要 2 次。 */
+	private LotFlow lotFlow(int count, List<Step> route) {
+		var lots = new Lots(count, Duration.ofMinutes(1), Duration.ofMinutes(3), 2, 2, route);
+		return new LotFlow(lots, Duration.ofMinutes(1), this::record, Instant.parse("2026-05-15T10:00:00Z"));
 	}
 
 	private void run(LotFlow flow, int ticks) {

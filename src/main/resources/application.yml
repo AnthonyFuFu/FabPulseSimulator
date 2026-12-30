@@ -50,27 +50,29 @@ simulator:
   lots:
     # 同時在生產的批次數；做完一批就補上新的一批
     count: 6
-    # 每一步要回報幾次才完成，36 次約 3 分鐘
-    processing-ticks: 36
-    # 人員在網頁投的批次做得比較快，4 次約 20 秒，展示時不用等太久
-    released-ticks: 4
+    # 標準時間的 1 小時在這裡代表多久；真實的 1 小時縮成 1 分鐘，必須與後端的 fabpulse.lot.hour-length 相同
+    hour-length: ${LOT_HOUR_LENGTH:1m}
+    # process-overtime 情境讓批次多停留多久
+    overtime: 2m
+    # 爐管一次最多加工幾批；SMT2020 的爐管一次 125 到 150 片，每批 25 片
+    furnace-batch: 6
     # 每批光阻曝光幾次後換下一批
     material-uses: 12
-    # 必須與後端 fabpulse.sql 的製程流程一致，依序為第 1 步到第 16 步
+    # 必須與後端 fabpulse.sql 的製程流程一致，依序為第 1 步到第 16 步；minutes 是真實的標準時間
     route:
-      - { group: WET, recipe: WET-PREOX }
-      - { group: FURN, recipe: FURN-PADOX }
-      - { group: CVD, recipe: CVD-SIN }
-      - { group: LITHO, recipe: LITHO-STI }
-      - { group: ETCH, recipe: ETCH-STI }
-      - { group: CVD, recipe: CVD-OXFILL }
-      - { group: CMP, recipe: CMP-STI }
-      - { group: LITHO, recipe: LITHO-WELL }
-      - { group: IMP, recipe: IMP-WELL }
-      - { group: WET, recipe: WET-PREGATE }
-      - { group: FURN, recipe: FURN-GATEOX }
-      - { group: CVD, recipe: CVD-POLY }
-      - { group: LITHO, recipe: LITHO-GATE }
-      - { group: ETCH, recipe: ETCH-GATE }
-      - { group: PVD, recipe: PVD-METAL }
-      - { group: CMP, recipe: CMP-METAL }
+      - { group: WET, recipe: WET-PREOX, minutes: 18 }
+      - { group: FURN, recipe: FURN-PADOX, minutes: 449 }
+      - { group: CVD, recipe: CVD-SIN, minutes: 46 }
+      - { group: LITHO, recipe: LITHO-STI, minutes: 66 }
+      - { group: ETCH, recipe: ETCH-STI, minutes: 116 }
+      - { group: CVD, recipe: CVD-OXFILL, minutes: 46 }
+      - { group: CMP, recipe: CMP-STI, minutes: 64 }
+      - { group: LITHO, recipe: LITHO-WELL, minutes: 66 }
+      - { group: IMP, recipe: IMP-WELL, minutes: 20 }
+      - { group: WET, recipe: WET-PREGATE, minutes: 18 }
+      - { group: FURN, recipe: FURN-GATEOX, minutes: 449 }
+      - { group: CVD, recipe: CVD-POLY, minutes: 71 }
+      - { group: LITHO, recipe: LITHO-GATE, minutes: 66 }
+      - { group: ETCH, recipe: ETCH-GATE, minutes: 116 }
+      - { group: PVD, recipe: PVD-METAL, minutes: 71 }
+      - { group: CMP, recipe: CMP-METAL, minutes: 64 }

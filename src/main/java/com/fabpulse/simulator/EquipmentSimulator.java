@@ -57,7 +57,7 @@ class EquipmentSimulator {
 		this.dispatchClient = dispatchClient;
 		this.clock = clock;
 		properties.equipment().forEach(item -> fleet.put(item.id(), new SimulatedEquipment(item.id(), item.line())));
-		this.lotFlow = new LotFlow(properties.lots(), this::publish, clock.instant());
+		this.lotFlow = new LotFlow(properties.lots(), properties.interval(), this::publish, clock.instant());
 		require(properties.targetEquipment());
 	}
 
@@ -97,6 +97,7 @@ class EquipmentSimulator {
 			case PROCESS_DRIFT -> target.setDrifting(true);
 			case WRONG_RECIPE -> lotFlow.useWrongRecipeOn(target.id());
 			case QUEUE_TIME_EXCEEDED -> lotFlow.strandNextCleanedLot();
+			case PROCESS_OVERTIME -> lotFlow.delayNextTrackOut();
 		}
 	}
 
