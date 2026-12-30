@@ -38,7 +38,7 @@ class EquipmentSimulator {
 
 	private final EventPublisher publisher;
 
-	private final LoanedEquipment loanedEquipment;
+	private final DispatchClient dispatchClient;
 
 	private final Clock clock;
 
@@ -50,11 +50,11 @@ class EquipmentSimulator {
 
 	private long tick;
 
-	EquipmentSimulator(SimulatorProperties properties, EventPublisher publisher, LoanedEquipment loanedEquipment,
+	EquipmentSimulator(SimulatorProperties properties, EventPublisher publisher, DispatchClient dispatchClient,
 			Clock clock) {
 		this.properties = properties;
 		this.publisher = publisher;
-		this.loanedEquipment = loanedEquipment;
+		this.dispatchClient = dispatchClient;
 		this.clock = clock;
 		properties.equipment().forEach(item -> fleet.put(item.id(), new SimulatedEquipment(item.id(), item.line())));
 		this.lotFlow = new LotFlow(properties.lots(), this::publish, clock.instant());
@@ -78,7 +78,7 @@ class EquipmentSimulator {
 		if (tick % properties.statusChangeEvery() == 0) {
 			idleNextEquipment();
 		}
-		lotFlow.tick(fleet.values(), loanedEquipment.ids());
+		lotFlow.tick(fleet.values(), dispatchClient.info());
 	}
 
 	synchronized void trigger(Scenario scenario, String equipmentId) {

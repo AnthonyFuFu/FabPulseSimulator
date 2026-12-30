@@ -50,13 +50,19 @@ curl -X POST http://localhost:8090/api/v1/scenarios/normal-operation
 
 情境的觸發網址沒有登入保護，只供本機展示，不要對外公開。
 
+## 觀看一批晶圓從投片到完成
+
+不用觸發任何情境，模擬器會自動投片。打開網站的「批次」頁，點進任何一批，就能看到它依序經過 16 個步驟，最後變成「已完成」。
+
+照預設速度，一批最快約 50 分鐘完成。展示時把 `SIMULATOR_INTERVAL` 設成 `300ms`，約 3 分鐘就會完成一批。STS 的設定位置是 `Run Configurations → Environment`。
+
 ## 設定
 
 | 環境變數 | 說明 | 預設值 |
 |---|---|---|
 | `MQTT_HOST`、`MQTT_PORT` | MQTT Broker 位址 | `localhost`、`1883` |
 | `MQTT_USERNAME`、`MQTT_PASSWORD` | Broker 需要登入時填寫 | 空白 |
-| `BACKEND_URL` | 後端位址，用來查詢借出的設備 | `http://localhost:8080` |
+| `BACKEND_URL` | 後端位址，用來查詢借用、扣留、重工與停用的原料 | `http://localhost:8080` |
 | `SIMULATOR_PORT` | 觸發情境用的埠 | `8090` |
 | `SIMULATOR_INTERVAL` | 每台設備回報的間隔 | `5s` |
 | `SIMULATOR_SCENARIO` | 啟動後立刻執行的情境 | `normal-operation` |
@@ -65,7 +71,18 @@ curl -X POST http://localhost:8090/api/v1/scenarios/normal-operation
 
 同時有 6 個批次依製程流程在設備之間移動，每一步約 3 分鐘，做完就補上新的一批。
 
-模擬器同時扮演派工的角色：每次回報前向後端查詢借用，借出或已經到借用時間的設備不會再收到批次。後端連不上時沿用上一次的結果。
+模擬器同時扮演派工的角色，定時向後端查詢：
+
+| 後端的紀錄 | 模擬器的反應 |
+|---|---|
+| 設備借出，或已經到借用時間 | 做完手上的批次就不再收到新的 |
+| 批次被扣留 | 做完手上的步驟就離開產線，補上新的一批 |
+| 批次判定重工 | 回到產線，從後端指定的曝光步驟重做 |
+| 原料批號停用 | 下一次曝光換新的一批光阻 |
+
+後端連不上時沿用上一次的結果，但不會加入重工的批次，避免重複曝光。
+
+曝光步驟會回報光阻批號 `materialLotId`，每批用 12 次就換下一批。
 
 設備清單與製程流程在 `src/main/resources/application.yml`，必須與後端 `fabpulse.sql` 一致，否則訊息會被拒收或批次被扣留。
 

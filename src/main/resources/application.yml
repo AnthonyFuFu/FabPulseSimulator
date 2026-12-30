@@ -15,7 +15,7 @@ simulator:
     # Broker 沒有要求登入時留空
     username: ${MQTT_USERNAME:}
     password: ${MQTT_PASSWORD:}
-  # 查詢哪些設備借出，不把生產批次送過去；連不上時照常回報
+  # 查詢借出的設備、扣留與重工的批次、停用的原料；連不上時照常回報
   backend-url: ${BACKEND_URL:http://localhost:8080}
   # 每台設備回報的間隔
   interval: ${SIMULATOR_INTERVAL:5s}
@@ -52,6 +52,8 @@ simulator:
     count: 6
     # 每一步要回報幾次才完成，36 次約 3 分鐘
     processing-ticks: 36
+    # 每批光阻曝光幾次後換下一批
+    material-uses: 12
     # 必須與後端 fabpulse.sql 的製程流程一致，依序為第 1 步到第 16 步
     route:
       - { group: WET, recipe: WET-PREOX }

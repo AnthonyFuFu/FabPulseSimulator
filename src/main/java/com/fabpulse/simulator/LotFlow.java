@@ -5,19 +5,19 @@ import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 import com.fabpulse.simulator.EquipmentEvent.Status;
 import com.fabpulse.simulator.EquipmentEvent.Type;
 import com.fabpulse.simulator.SimulatorProperties.Step;
 
 /**
- * 讓固定數量的批次依製程流程在設備之間移動；做完或出問題的批次離開後，補上新的一批。
+ * 讓固定數量的批次依製程流程在設備之間移動；做完或被扣留的批次離開後，補上新的一批。
  *
  * <p>
- * 模擬器不知道後端是否扣留批次，所以由情境造成問題的批次會自己停下來。
+ * 判定重工的批次會重新加入，所以批次數可能暫時超過設定。
  */
 class LotFlow {
 
@@ -26,11 +26,15 @@ class LotFlow {
 
 	private static final String CLEANING_GROUP = "WET";
 
+	private static final String EXPOSURE_GROUP = "LITHO";
+
 	private static final String WRONG_RECIPE = "WRONG-RECIPE";
 
 	private final SimulatorProperties.Lots properties;
 
 	private final Reporter reporter;
+
+	private final MaterialSupply materials;
 
 	private final String prefix;
 
@@ -46,25 +50,27 @@ class LotFlow {
 		this.properties = properties;
 		this.reporter = reporter;
 		this.prefix = PREFIX.format(startedAt);
-		for (int i = 0; i < properties.count(); i++) {
-			lots.add(newLot());
-		}
+		this.materials = new MaterialSupply(properties.materialUses(), startedAt);
+		refill();
 	}
 
 	/** 停機或失聯的設備會停下手上的批次，恢復後繼續；借出的設備做完手上的批次就不再接新的。 */
-	void tick(Collection<SimulatedEquipment> fleet, Set<String> loanedIds) {
+	void tick(Collection<SimulatedEquipment> fleet, DispatchInfo info) {
 		for (SimulatedLot lot : List.copyOf(lots)) {
 			if (lot.equipment != null && canWork(lot.equipment) && --lot.remainingTicks == 0) {
 				complete(lot);
 			}
 		}
+		lots.removeIf(lot -> lot.equipment == null && info.heldLots().contains(lot.id));
+		info.reworkSteps().forEach(this::rework);
+		refill();
 		for (SimulatedLot lot : lots) {
 			if (lot.equipment == null) {
 				fleet.stream()
 					.filter(equipment -> equipment.id().startsWith(lot.step().group() + "-") && canWork(equipment)
-							&& !isOccupied(equipment) && !loanedIds.contains(equipment.id()))
+							&& !isOccupied(equipment) && !info.loanedEquipment().contains(equipment.id()))
 					.findFirst()
-					.ifPresent(equipment -> start(lot, equipment));
+					.ifPresent(equipment -> start(lot, equipment, info));
 			}
 		}
 	}
@@ -81,7 +87,26 @@ class LotFlow {
 		wrongRecipeEquipmentId = equipmentId;
 	}
 
-	private void start(SimulatedLot lot, SimulatedEquipment equipment) {
+	/** 還在設備上的批次做完才會移動。 */
+	private void rework(String lotId, int stepNo) {
+		SimulatedLot lot = lots.stream().filter(item -> item.id.equals(lotId)).findFirst().orElseGet(() -> {
+			SimulatedLot returned = new SimulatedLot(lotId);
+			lots.add(returned);
+			return returned;
+		});
+		if (lot.equipment == null) {
+			lot.stepIndex = stepNo - 1;
+		}
+	}
+
+	private void refill() {
+		while (lots.size() < properties.count()) {
+			created++;
+			lots.add(new SimulatedLot("%s-%03d".formatted(prefix, created)));
+		}
+	}
+
+	private void start(SimulatedLot lot, SimulatedEquipment equipment, DispatchInfo info) {
 		lot.equipment = equipment;
 		lot.remainingTicks = properties.processingTicks();
 		lot.recipe = lot.step().recipe();
@@ -89,6 +114,7 @@ class LotFlow {
 			wrongRecipeEquipmentId = null;
 			lot.recipe = WRONG_RECIPE;
 		}
+		lot.materialLotId = lot.step().group().equals(EXPOSURE_GROUP) ? materials.take(info.blockedMaterials()) : null;
 		report(lot, Type.LOT_STARTED);
 	}
 
@@ -102,18 +128,16 @@ class LotFlow {
 		lot.stepIndex++;
 		if (stranded || lot.recipe.equals(WRONG_RECIPE) || lot.stepIndex == properties.route().size()) {
 			lots.remove(lot);
-			lots.add(newLot());
 		}
 	}
 
 	private void report(SimulatedLot lot, Type type) {
-		reporter.report(lot.equipment, type,
+		Map<String, Object> data = new HashMap<>(
 				Map.of("lotId", lot.id, "stepNo", lot.stepIndex + 1, "recipe", lot.recipe));
-	}
-
-	private SimulatedLot newLot() {
-		created++;
-		return new SimulatedLot("%s-%03d".formatted(prefix, created));
+		if (lot.materialLotId != null) {
+			data.put("materialLotId", lot.materialLotId);
+		}
+		reporter.report(lot.equipment, type, data);
 	}
 
 	private static boolean canWork(SimulatedEquipment equipment) {
@@ -138,6 +162,9 @@ class LotFlow {
 		private int remainingTicks;
 
 		private String recipe;
+
+		/** 只有曝光會使用原料，其他步驟是 null。 */
+		private String materialLotId;
 
 		SimulatedLot(String id) {
 			this.id = id;

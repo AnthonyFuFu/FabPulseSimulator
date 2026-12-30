@@ -25,9 +25,14 @@ class LotFlowTest {
 
 	private final SimulatedEquipment furnace = new SimulatedEquipment("FURN-01", "LINE-04");
 
-	private Set<String> loanedIds = Set.of();
+	private final SimulatedEquipment scanner = new SimulatedEquipment("LITHO-01", "LINE-01");
+
+	private DispatchInfo info = DispatchInfo.EMPTY;
 
 	private final List<String> reports = new ArrayList<>();
+
+	/** 每次開始曝光時使用的原料。 */
+	private final List<Object> materials = new ArrayList<>();
 
 	@Test
 	void lotsFollowTheRouteAndShareEquipment() {
@@ -84,30 +89,74 @@ class LotFlowTest {
 	void loanedEquipmentFinishesItsLotButTakesNoNewOne() {
 		LotFlow flow = flow(2);
 		run(flow, 1);
-		loanedIds = Set.of("WET-01");
+		info = new DispatchInfo(Set.of("WET-01"), Set.of(), Map.of(), Set.of());
 		run(flow, 10);
 
 		assertThat(reports).contains("LOT_COMPLETED WET-01 " + FIRST + " 1 WET-PREOX").noneMatch(report -> report.contains(SECOND));
 
-		loanedIds = Set.of();
+		info = DispatchInfo.EMPTY;
 		run(flow, 1);
 		assertThat(reports).last().isEqualTo("LOT_STARTED WET-01 " + SECOND + " 1 WET-PREOX");
 	}
 
+	@Test
+	void heldLotLeavesAndReturnsAtTheReworkedStep() {
+		LotFlow flow = flow(1);
+		run(flow, 1);
+		info = new DispatchInfo(Set.of(), Set.of(FIRST), Map.of(), Set.of());
+		run(flow, 8);
+		// 手上的步驟做完才離開
+		assertThat(reports).filteredOn(report -> report.contains(FIRST))
+			.containsExactly("LOT_STARTED WET-01 " + FIRST + " 1 WET-PREOX",
+					"LOT_COMPLETED WET-01 " + FIRST + " 1 WET-PREOX");
+
+		reports.clear();
+		info = new DispatchInfo(Set.of(), Set.of(), Map.of(FIRST, 2), Set.of());
+		run(flow, 3);
+		assertThat(reports).contains("LOT_STARTED FURN-01 " + FIRST + " 2 FURN-PADOX");
+	}
+
+	@Test
+	void lotReworkedWhileOnEquipmentRepeatsTheStep() {
+		LotFlow flow = flow(1);
+		run(flow, 1);
+		info = new DispatchInfo(Set.of(), Set.of(), Map.of(FIRST, 1), Set.of());
+		run(flow, 2);
+
+		assertThat(reports).containsExactly("LOT_STARTED WET-01 " + FIRST + " 1 WET-PREOX",
+				"LOT_COMPLETED WET-01 " + FIRST + " 1 WET-PREOX", "LOT_STARTED WET-01 " + FIRST + " 1 WET-PREOX");
+	}
+
+	@Test
+	void exposuresReportMaterialAndChangeItWhenUsedUpOrBlocked() {
+		var route = List.of(new Step("LITHO", "LITHO-STI"));
+		LotFlow flow = new LotFlow(new Lots(1, 1, 2, route), this::record, Instant.parse("2026-05-15T10:00:00Z"));
+
+		run(flow, 3);
+		assertThat(materials).containsExactly("PR-260515100000-001", "PR-260515100000-001", "PR-260515100000-002");
+
+		info = new DispatchInfo(Set.of(), Set.of(), Map.of(), Set.of("PR-260515100000-002"));
+		run(flow, 1);
+		assertThat(materials).last().isEqualTo("PR-260515100000-003");
+	}
+
 	private LotFlow flow(int count) {
 		var route = List.of(new Step("WET", "WET-PREOX"), new Step("FURN", "FURN-PADOX"));
-		return new LotFlow(new Lots(count, 2, route), this::record, Instant.parse("2026-05-15T10:00:00Z"));
+		return new LotFlow(new Lots(count, 2, 2, route), this::record, Instant.parse("2026-05-15T10:00:00Z"));
 	}
 
 	private void run(LotFlow flow, int ticks) {
 		for (int i = 0; i < ticks; i++) {
-			flow.tick(List.of(cleaner, furnace), loanedIds);
+			flow.tick(List.of(cleaner, furnace, scanner), info);
 		}
 	}
 
 	private void record(SimulatedEquipment equipment, Type type, Map<String, Object> data) {
 		reports.add("%s %s %s %s %s".formatted(type, equipment.id(), data.get("lotId"), data.get("stepNo"),
 				data.get("recipe")));
+		if (type == Type.LOT_STARTED && data.containsKey("materialLotId")) {
+			materials.add(data.get("materialLotId"));
+		}
 	}
 
 }
