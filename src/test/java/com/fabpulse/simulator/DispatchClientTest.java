@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import com.fabpulse.simulator.DispatchInfo.WaitingLot;
 import com.sun.net.httpserver.HttpServer;
 
 import org.junit.jupiter.api.AfterEach;
@@ -40,7 +41,8 @@ class DispatchClientTest {
 				""");
 		responses.put("status=WAITING", """
 				{"lotId":"LOT-2","status":"WAITING","currentStepNo":4,"reworkCount":1},
-				{"lotId":"LOT-3","status":"WAITING","currentStepNo":7,"reworkCount":0}
+				{"lotId":"LOT-3","status":"WAITING","currentStepNo":7,"reworkCount":0,"releasedBy":null},
+				{"lotId":"chip","status":"WAITING","currentStepNo":1,"reworkCount":0,"releasedBy":"operator-01"}
 				""");
 		responses.put("blocked=true", """
 				{"materialLotId":"PR-1","lotCount":3}
@@ -67,13 +69,13 @@ class DispatchClientTest {
 	}
 
 	@Test
-	void keepsLastResultExceptReworksWhenBackendStops() {
+	void keepsLastResultExceptWaitingLotsWhenBackendStops() {
 		var client = new DispatchClient(properties(backend.getAddress().getPort()), Clock.fixed(NOW, ZoneOffset.UTC));
 		assertThat(client.info()).isEqualTo(DispatchInfo.EMPTY);
 
 		client.refresh();
 		assertThat(client.info())
-			.isEqualTo(new DispatchInfo(Set.of("ETCH-03"), Set.of("LOT-1"), Map.of("LOT-2", 4), Set.of("PR-1")));
+			.isEqualTo(new DispatchInfo(Set.of("ETCH-03"), Set.of("LOT-1"), Map.of("LOT-2", new WaitingLot(4, false), "chip", new WaitingLot(1, true)), Set.of("PR-1")));
 
 		backend.stop(0);
 		client.refresh();

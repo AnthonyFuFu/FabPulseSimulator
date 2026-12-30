@@ -9,6 +9,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+import com.fabpulse.simulator.DispatchInfo.WaitingLot;
 import com.fabpulse.simulator.EquipmentEvent.Status;
 import com.fabpulse.simulator.EquipmentEvent.Type;
 import com.fabpulse.simulator.SimulatorProperties.Step;
@@ -17,7 +18,7 @@ import com.fabpulse.simulator.SimulatorProperties.Step;
  * 讓固定數量的批次依製程流程在設備之間移動；做完或被扣留的批次離開後，補上新的一批。
  *
  * <p>
- * 判定重工的批次會重新加入，所以批次數可能暫時超過設定。
+ * 人員投片與判定重工的批次會另外加入，所以批次數可能暫時超過設定。
  */
 class LotFlow {
 
@@ -62,7 +63,7 @@ class LotFlow {
 			}
 		}
 		lots.removeIf(lot -> lot.equipment == null && info.heldLots().contains(lot.id));
-		info.reworkSteps().forEach(this::rework);
+		info.waitingLots().forEach(this::accept);
 		refill();
 		for (SimulatedLot lot : lots) {
 			if (lot.equipment == null) {
@@ -87,28 +88,29 @@ class LotFlow {
 		wrongRecipeEquipmentId = equipmentId;
 	}
 
-	/** 還在設備上的批次做完才會移動。 */
-	private void rework(String lotId, int stepNo) {
+	/** 依後端的紀錄接手批次；還在設備上的做完才會移動。人員投的批次排在最前面，展示時不用等。 */
+	private void accept(String lotId, WaitingLot waiting) {
 		SimulatedLot lot = lots.stream().filter(item -> item.id.equals(lotId)).findFirst().orElseGet(() -> {
-			SimulatedLot returned = new SimulatedLot(lotId);
-			lots.add(returned);
-			return returned;
+			SimulatedLot accepted = new SimulatedLot(lotId,
+					waiting.released() ? properties.releasedTicks() : properties.processingTicks());
+			lots.add(waiting.released() ? 0 : lots.size(), accepted);
+			return accepted;
 		});
 		if (lot.equipment == null) {
-			lot.stepIndex = stepNo - 1;
+			lot.stepIndex = waiting.stepNo() - 1;
 		}
 	}
 
 	private void refill() {
 		while (lots.size() < properties.count()) {
 			created++;
-			lots.add(new SimulatedLot("%s-%03d".formatted(prefix, created)));
+			lots.add(new SimulatedLot("%s-%03d".formatted(prefix, created), properties.processingTicks()));
 		}
 	}
 
 	private void start(SimulatedLot lot, SimulatedEquipment equipment, DispatchInfo info) {
 		lot.equipment = equipment;
-		lot.remainingTicks = properties.processingTicks();
+		lot.remainingTicks = lot.ticksPerStep;
 		lot.recipe = lot.step().recipe();
 		if (equipment.id().equals(wrongRecipeEquipmentId)) {
 			wrongRecipeEquipmentId = null;
@@ -154,6 +156,8 @@ class LotFlow {
 
 		private final String id;
 
+		private final int ticksPerStep;
+
 		private int stepIndex;
 
 		/** 不在設備上時是 null。 */
@@ -166,8 +170,9 @@ class LotFlow {
 		/** 只有曝光會使用原料，其他步驟是 null。 */
 		private String materialLotId;
 
-		SimulatedLot(String id) {
+		SimulatedLot(String id, int ticksPerStep) {
 			this.id = id;
+			this.ticksPerStep = ticksPerStep;
 		}
 
 		Step step() {

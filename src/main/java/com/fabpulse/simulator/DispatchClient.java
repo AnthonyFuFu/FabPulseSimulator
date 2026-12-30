@@ -9,6 +9,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
+import com.fabpulse.simulator.DispatchInfo.WaitingLot;
+
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.core.ParameterizedTypeReference;
@@ -19,7 +21,7 @@ import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 
 /**
- * 向後端查詢借用、扣留、重工與停用的原料，扮演工廠的派工系統。
+ * 向後端查詢投片、借用、扣留、重工與停用的原料，扮演工廠的派工系統。
  *
  * <p>
  * 已經核准而且時間到了的借用也算借出，設備做完手上的批次就會空下來，借用的部門才能開始使用。
@@ -54,11 +56,11 @@ class DispatchClient {
 	@Scheduled(fixedDelayString = "${simulator.interval}")
 	void refresh() {
 		try {
-			info = new DispatchInfo(loanedEquipment(), heldLots(), reworkSteps(), blockedMaterials());
+			info = new DispatchInfo(loanedEquipment(), heldLots(), waitingLots(), blockedMaterials());
 			reachable = true;
 		}
 		catch (RestClientException exception) {
-			info = info.withoutReworks();
+			info = info.withoutWaitingLots();
 			if (reachable) {
 				log.warn("Cannot read dispatch information, keeping the last result: {}", exception.getMessage());
 			}
@@ -79,10 +81,11 @@ class DispatchClient {
 		return lots("HOLD").stream().map(Lot::lotId).collect(Collectors.toUnmodifiableSet());
 	}
 
-	private Map<String, Integer> reworkSteps() {
+	private Map<String, WaitingLot> waitingLots() {
 		return lots("WAITING").stream()
-			.filter(lot -> lot.reworkCount() > 0)
-			.collect(Collectors.toUnmodifiableMap(Lot::lotId, Lot::currentStepNo));
+			.filter(lot -> lot.reworkCount() > 0 || lot.releasedBy() != null)
+			.collect(Collectors.toUnmodifiableMap(Lot::lotId,
+					lot -> new WaitingLot(lot.currentStepNo(), lot.releasedBy() != null)));
 	}
 
 	private Set<String> blockedMaterials() {
@@ -107,7 +110,7 @@ class DispatchClient {
 
 	}
 
-	record Lot(String lotId, int currentStepNo, int reworkCount) {
+	record Lot(String lotId, int currentStepNo, int reworkCount, String releasedBy) {
 
 	}
 

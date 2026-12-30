@@ -32,9 +32,12 @@ public record SimulatorProperties(
 
 	}
 
-	/** count 是同時在生產的批次數，processingTicks 是每一步要回報幾次才完成，materialUses 是一批光阻可以曝光幾次。 */
-	public record Lots(@Min(0) int count, @Min(1) int processingTicks, @Min(1) int materialUses,
-			@NotEmpty List<@Valid Step> route) {
+	/**
+	 * count 是同時在生產的批次數，processingTicks 是每一步要回報幾次才完成，releasedTicks 是人員投的批次每一步的次數，
+	 * materialUses 是一批光阻可以曝光幾次。
+	 */
+	public record Lots(@Min(0) int count, @Min(1) int processingTicks, @Min(1) int releasedTicks,
+			@Min(1) int materialUses, @NotEmpty List<@Valid Step> route) {
 
 	}
 

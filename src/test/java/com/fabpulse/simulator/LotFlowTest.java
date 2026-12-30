@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import com.fabpulse.simulator.DispatchInfo.WaitingLot;
 import com.fabpulse.simulator.EquipmentEvent.Status;
 import com.fabpulse.simulator.EquipmentEvent.Type;
 import com.fabpulse.simulator.SimulatorProperties.Lots;
@@ -111,7 +112,7 @@ class LotFlowTest {
 					"LOT_COMPLETED WET-01 " + FIRST + " 1 WET-PREOX");
 
 		reports.clear();
-		info = new DispatchInfo(Set.of(), Set.of(), Map.of(FIRST, 2), Set.of());
+		info = new DispatchInfo(Set.of(), Set.of(), Map.of(FIRST, new WaitingLot(2, false)), Set.of());
 		run(flow, 3);
 		assertThat(reports).contains("LOT_STARTED FURN-01 " + FIRST + " 2 FURN-PADOX");
 	}
@@ -120,7 +121,7 @@ class LotFlowTest {
 	void lotReworkedWhileOnEquipmentRepeatsTheStep() {
 		LotFlow flow = flow(1);
 		run(flow, 1);
-		info = new DispatchInfo(Set.of(), Set.of(), Map.of(FIRST, 1), Set.of());
+		info = new DispatchInfo(Set.of(), Set.of(), Map.of(FIRST, new WaitingLot(1, false)), Set.of());
 		run(flow, 2);
 
 		assertThat(reports).containsExactly("LOT_STARTED WET-01 " + FIRST + " 1 WET-PREOX",
@@ -128,9 +129,22 @@ class LotFlowTest {
 	}
 
 	@Test
+	void releasedLotGoesFirstAndFaster() {
+		info = new DispatchInfo(Set.of(), Set.of(), Map.of("chip", new WaitingLot(1, true)), Set.of());
+		LotFlow flow = flow(2);
+		run(flow, 1);
+		info = DispatchInfo.EMPTY;
+		run(flow, 2);
+
+		assertThat(reports).containsExactly("LOT_STARTED WET-01 chip 1 WET-PREOX", "LOT_COMPLETED WET-01 chip 1 WET-PREOX",
+				"LOT_STARTED FURN-01 chip 2 FURN-PADOX", "LOT_STARTED WET-01 " + FIRST + " 1 WET-PREOX",
+				"LOT_COMPLETED FURN-01 chip 2 FURN-PADOX");
+	}
+
+	@Test
 	void exposuresReportMaterialAndChangeItWhenUsedUpOrBlocked() {
 		var route = List.of(new Step("LITHO", "LITHO-STI"));
-		LotFlow flow = new LotFlow(new Lots(1, 1, 2, route), this::record, Instant.parse("2026-05-15T10:00:00Z"));
+		LotFlow flow = new LotFlow(new Lots(1, 1, 1, 2, route), this::record, Instant.parse("2026-05-15T10:00:00Z"));
 
 		run(flow, 3);
 		assertThat(materials).containsExactly("PR-260515100000-001", "PR-260515100000-001", "PR-260515100000-002");
@@ -142,7 +156,7 @@ class LotFlowTest {
 
 	private LotFlow flow(int count) {
 		var route = List.of(new Step("WET", "WET-PREOX"), new Step("FURN", "FURN-PADOX"));
-		return new LotFlow(new Lots(count, 2, 2, route), this::record, Instant.parse("2026-05-15T10:00:00Z"));
+		return new LotFlow(new Lots(count, 2, 1, 2, route), this::record, Instant.parse("2026-05-15T10:00:00Z"));
 	}
 
 	private void run(LotFlow flow, int ticks) {
