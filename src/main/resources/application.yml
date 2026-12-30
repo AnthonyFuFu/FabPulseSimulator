@@ -27,7 +27,7 @@ simulator:
   target-equipment: ${SIMULATOR_TARGET:ETCH-01}
   # delayed-event 情境的延遲時間
   event-delay: ${SIMULATOR_EVENT_DELAY:10m}
-  # 必須與後端 V3__seed_equipment.sql 登記的設備一致
+  # 必須與後端 fabpulse.sql 登記的設備一致
   equipment:
     - { id: LITHO-01, line: LINE-01 }
     - { id: ETCH-01, line: LINE-01 }
