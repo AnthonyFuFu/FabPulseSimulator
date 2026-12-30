@@ -67,7 +67,7 @@ class EquipmentSimulator {
 		tick++;
 		fleet.values().stream().filter(SimulatedEquipment::isConnected).forEach(this::report);
 		if (tick % properties.statusChangeEvery() == 0) {
-			alternateNextEquipment();
+			idleNextEquipment();
 		}
 	}
 
@@ -105,12 +105,16 @@ class EquipmentSimulator {
 		return Map.of("temperature", round(65 + 3 * wave), "pressure", round(12 + wave));
 	}
 
-	private void alternateNextEquipment() {
+	/** 上一台恢復運轉，換下一台待機；停機或失聯的設備不變。 */
+	private void idleNextEquipment() {
 		List<SimulatedEquipment> equipment = List.copyOf(fleet.values());
 		int turn = (int) ((tick / properties.statusChangeEvery() - 1) % equipment.size());
 		SimulatedEquipment next = equipment.get(turn);
-		if (next.isConnected() && next.status() != Status.DOWN) {
-			changeStatus(next, next.status() == Status.RUN ? Status.IDLE : Status.RUN, Map.of());
+		equipment.stream()
+			.filter(item -> item.isConnected() && item.status() == Status.IDLE)
+			.forEach(item -> changeStatus(item, Status.RUN, Map.of()));
+		if (next.isConnected() && next.status() == Status.RUN) {
+			changeStatus(next, Status.IDLE, Map.of());
 		}
 	}
 

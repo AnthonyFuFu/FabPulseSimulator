@@ -36,7 +36,7 @@ class EquipmentSimulatorTest {
 	}
 
 	@Test
-	void reportsHeartbeatsMetricsAndAlternatesStatus() {
+	void reportsHeartbeatsMetricsAndGoesIdle() {
 		publisher.events.clear();
 		for (int i = 0; i < 4; i++) {
 			simulator.tick();
@@ -47,6 +47,16 @@ class EquipmentSimulatorTest {
 					Type.STATUS_CHANGED);
 		assertThat(ofEquipment("ETCH-01").getLast().status()).isEqualTo(Status.IDLE);
 		assertThat(ofEquipment("ETCH-01")).extracting(EquipmentEvent::sequence).isSorted().doesNotHaveDuplicates();
+	}
+
+	@Test
+	void onlyOneEquipmentIsIdleAtATime() {
+		for (int i = 0; i < 8; i++) {
+			simulator.tick();
+		}
+
+		assertThat(ofEquipment("ETCH-01").getLast().status()).isEqualTo(Status.RUN);
+		assertThat(ofEquipment("CVD-01").getLast().status()).isEqualTo(Status.IDLE);
 	}
 
 	@Test

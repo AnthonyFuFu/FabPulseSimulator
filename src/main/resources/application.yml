@@ -19,8 +19,8 @@ simulator:
   interval: ${SIMULATOR_INTERVAL:5s}
   # 每回報幾次，附帶一次感測數值
   metric-every: 3
-  # 每回報幾次，輪流讓一台設備在 RUN 與 IDLE 之間切換
-  status-change-every: 6
+  # 每回報幾次，換下一台設備待機，其他設備維持運轉
+  status-change-every: 24
   # 啟動後立刻執行的情境
   scenario: ${SIMULATOR_SCENARIO:normal-operation}
   # 情境沒有指定設備時使用這一台
@@ -37,3 +37,11 @@ simulator:
     - { id: ETCH-02, line: LINE-02 }
     - { id: PVD-01, line: LINE-02 }
     - { id: IMP-01, line: LINE-02 }
+    - { id: LITHO-03, line: LINE-03 }
+    - { id: ETCH-03, line: LINE-03 }
+    - { id: CVD-02, line: LINE-03 }
+    - { id: CMP-02, line: LINE-03 }
+    - { id: LITHO-04, line: LINE-04 }
+    - { id: ETCH-04, line: LINE-04 }
+    - { id: PVD-02, line: LINE-04 }
+    - { id: IMP-02, line: LINE-04 }
