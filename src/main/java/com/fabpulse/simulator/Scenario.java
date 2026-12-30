@@ -17,7 +17,7 @@ public enum Scenario {
 	PROCESS_DRIFT("指定設備的溫度逐漸升高，直到恢復正常"),
 	WRONG_RECIPE("指定設備的下一個批次使用錯誤的配方"),
 	QUEUE_TIME_EXCEEDED("下一個清洗完的批次不會進入爐管，等到超過時限"),
-	PROCESS_OVERTIME("下一個該出站的批次多停留約 2 分鐘才出站，有人員投的批次時優先選它");
+	PROCESS_OVERTIME("下一個該出站的批次多停留約 40 秒才出站，有人員投的批次時優先選它");
 
 	private final String description;
 

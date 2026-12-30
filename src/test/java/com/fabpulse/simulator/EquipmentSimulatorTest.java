@@ -190,10 +190,10 @@ class EquipmentSimulatorTest {
 
 	private EquipmentSimulator simulator(Scenario scenario) {
 		var properties = new SimulatorProperties(new SimulatorProperties.Mqtt("localhost", 1883, "", ""),
-				"http://localhost:8080", Duration.ofSeconds(5), 2, 4, scenario, "ETCH-01", Duration.ofMinutes(10),
+				"http://localhost:8080", Duration.ofSeconds(5), Duration.ofSeconds(2), 2, 4, scenario, "ETCH-01", Duration.ofMinutes(10),
 				List.of(new SimulatorProperties.Equipment("ETCH-01", "LINE-01"),
 						new SimulatorProperties.Equipment("CVD-01", "LINE-01")),
-				new SimulatorProperties.Lots(0, Duration.ofMinutes(1), Duration.ofMinutes(2), 6, 1, List.of(new SimulatorProperties.Step("ETCH", "ETCH-STI", 116))));
+				new SimulatorProperties.Lots(0, Duration.ofSeconds(1), Duration.ofMinutes(1), Duration.ofMinutes(2), 6, 1, List.of(new SimulatorProperties.Step("ETCH", "ETCH-STI", 116))));
 		Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
 		return new EquipmentSimulator(properties, publisher, new DispatchClient(properties, clock), clock);
 	}

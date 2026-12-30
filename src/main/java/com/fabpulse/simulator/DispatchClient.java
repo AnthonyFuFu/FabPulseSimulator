@@ -9,6 +9,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
+import com.fabpulse.simulator.DispatchInfo.InProcessLot;
 import com.fabpulse.simulator.DispatchInfo.WaitingLot;
 
 import org.slf4j.Logger;
@@ -21,7 +22,7 @@ import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 
 /**
- * 向後端查詢投片、借用、扣留、重工與停用的原料，扮演工廠的派工系統。
+ * 向後端查詢還在產線上的批次、投片、借用、扣留、重工與停用的原料，扮演工廠的派工系統。
  *
  * <p>
  * 已經核准而且時間到了的借用也算借出，設備做完手上的批次就會空下來，借用的部門才能開始使用。
@@ -53,10 +54,13 @@ class DispatchClient {
 	}
 
 	/** 後端無法連線時沿用上一次的結果，不影響設備回報。 */
-	@Scheduled(fixedDelayString = "${simulator.interval}")
+	@Scheduled(fixedDelayString = "${simulator.dispatch-interval}")
 	void refresh() {
 		try {
-			info = new DispatchInfo(loanedEquipment(), heldLots(), waitingLots(), blockedMaterials());
+			Instant fetchedAt = clock.instant();
+			List<Lot> inProcess = lots("WAITING,PROCESSING");
+			info = new DispatchInfo(fetchedAt, loanedEquipment(), heldLots(), waitingLots(inProcess), blockedMaterials(),
+					inProcess.stream().map(Lot::toInProcess).toList());
 			reachable = true;
 		}
 		catch (RestClientException exception) {
@@ -81,11 +85,11 @@ class DispatchClient {
 		return lots("HOLD").stream().map(Lot::lotId).collect(Collectors.toUnmodifiableSet());
 	}
 
-	private Map<String, WaitingLot> waitingLots() {
-		return lots("WAITING").stream()
-			.filter(lot -> lot.reworkCount() > 0 || lot.releasedBy() != null)
+	private static Map<String, WaitingLot> waitingLots(List<Lot> inProcess) {
+		return inProcess.stream()
+			.filter(lot -> lot.status().equals("WAITING") && (lot.reworkCount() > 0 || lot.isReleased()))
 			.collect(Collectors.toUnmodifiableMap(Lot::lotId,
-					lot -> new WaitingLot(lot.currentStepNo(), lot.releasedBy() != null)));
+					lot -> new WaitingLot(lot.currentStepNo(), lot.isReleased())));
 	}
 
 	private Set<String> blockedMaterials() {
@@ -110,7 +114,16 @@ class DispatchClient {
 
 	}
 
-	record Lot(String lotId, int currentStepNo, int reworkCount, String releasedBy) {
+	record Lot(String lotId, String status, int currentStepNo, int reworkCount, String releasedBy, String equipmentId,
+			Instant stepDueAt) {
+
+		boolean isReleased() {
+			return releasedBy != null;
+		}
+
+		InProcessLot toInProcess() {
+			return new InProcessLot(lotId, currentStepNo, isReleased(), equipmentId, stepDueAt);
+		}
 
 	}
 

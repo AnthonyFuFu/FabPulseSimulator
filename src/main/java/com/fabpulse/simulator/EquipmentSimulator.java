@@ -1,6 +1,7 @@
 package com.fabpulse.simulator;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -34,6 +35,9 @@ class EquipmentSimulator {
 	private static final Map<String, Object> VACUUM_ALARM = Map.of("alarmCode", "VACUUM_LOW", "message",
 			"Vacuum pressure below threshold");
 
+	/** 等後端的紀錄接手批次，超過這段時間還連不上就先投入新的，連上後再接手。 */
+	private static final Duration RESUME_TIMEOUT = Duration.ofMinutes(1);
+
 	private final SimulatorProperties properties;
 
 	private final EventPublisher publisher;
@@ -46,7 +50,10 @@ class EquipmentSimulator {
 
 	private final LotFlow lotFlow;
 
-	private boolean started;
+	/** 第一次回報的時間；還沒開始是 null。 */
+	private Instant startedAt;
+
+	private boolean resumed;
 
 	private long tick;
 
@@ -57,7 +64,7 @@ class EquipmentSimulator {
 		this.dispatchClient = dispatchClient;
 		this.clock = clock;
 		properties.equipment().forEach(item -> fleet.put(item.id(), new SimulatedEquipment(item.id(), item.line())));
-		this.lotFlow = new LotFlow(properties.lots(), properties.interval(), this::publish, clock.instant());
+		this.lotFlow = new LotFlow(properties.lots(), this::reportLot, clock.instant());
 		require(properties.targetEquipment());
 	}
 
@@ -67,8 +74,8 @@ class EquipmentSimulator {
 		if (!publisher.isConnected()) {
 			return;
 		}
-		if (!started) {
-			started = true;
+		if (startedAt == null) {
+			startedAt = clock.instant();
 			fleet.values().forEach(equipment -> publish(equipment, Type.STATUS_CHANGED, Map.of()));
 			trigger(properties.scenario(), properties.targetEquipment());
 			return;
@@ -78,7 +85,26 @@ class EquipmentSimulator {
 		if (tick % properties.statusChangeEvery() == 0) {
 			idleNextEquipment();
 		}
-		lotFlow.tick(fleet.values(), dispatchClient.info());
+	}
+
+	/** 批次的進度比設備回報更新得快，縮短後的加工時間才準。 */
+	@Scheduled(fixedRateString = "${simulator.lots.tick}")
+	synchronized void moveLots() {
+		if (startedAt == null || !publisher.isConnected()) {
+			return;
+		}
+		Instant now = clock.instant();
+		DispatchInfo info = dispatchClient.info();
+		if (!resumed) {
+			if (info.isLoaded()) {
+				lotFlow.resume(fleet.values(), info.inProcessLots(), now);
+				resumed = true;
+			}
+			else if (now.isBefore(startedAt.plus(RESUME_TIMEOUT))) {
+				return;
+			}
+		}
+		lotFlow.tick(fleet.values(), info, now);
 	}
 
 	synchronized void trigger(Scenario scenario, String equipmentId) {
@@ -180,6 +206,14 @@ class EquipmentSimulator {
 		publisher.publishRaw(topic, "{\"eventId\":\"evt-invalid\",\"status\":\"BROKEN\"}");
 		publisher.publish(new SimulatedEquipment("GHOST-99", equipment.lineId()).event(Type.HEARTBEAT, clock.instant(),
 				Map.of()));
+	}
+
+	/** 待機的設備收到批次就開始運轉。 */
+	private void reportLot(SimulatedEquipment equipment, Type type, Map<String, Object> data) {
+		if (equipment.status() == Status.IDLE) {
+			changeStatus(equipment, Status.RUN, Map.of());
+		}
+		publish(equipment, type, data);
 	}
 
 	private void changeStatus(SimulatedEquipment equipment, Status status, Map<String, Object> data) {

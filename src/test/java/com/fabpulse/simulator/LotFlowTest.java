@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import com.fabpulse.simulator.DispatchInfo.InProcessLot;
 import com.fabpulse.simulator.DispatchInfo.WaitingLot;
 import com.fabpulse.simulator.EquipmentEvent.Status;
 import com.fabpulse.simulator.EquipmentEvent.Type;
@@ -30,6 +31,8 @@ class LotFlowTest {
 	private final SimulatedEquipment scanner = new SimulatedEquipment("LITHO-01", "LINE-01");
 
 	private DispatchInfo info = DispatchInfo.EMPTY;
+
+	private Instant now = Instant.parse("2026-05-15T10:00:00Z");
 
 	private final List<String> reports = new ArrayList<>();
 
@@ -91,7 +94,7 @@ class LotFlowTest {
 	void loanedEquipmentFinishesItsLotButTakesNoNewOne() {
 		LotFlow flow = flow(2);
 		run(flow, 1);
-		info = new DispatchInfo(Set.of("WET-01"), Set.of(), Map.of(), Set.of());
+		info = dispatch(Set.of("WET-01"), Set.of(), Map.of(), Set.of());
 		run(flow, 10);
 
 		assertThat(reports).contains("LOT_COMPLETED WET-01 " + FIRST + " 1 WET-PREOX").noneMatch(report -> report.contains(SECOND));
@@ -105,7 +108,7 @@ class LotFlowTest {
 	void heldLotLeavesAndReturnsAtTheReworkedStep() {
 		LotFlow flow = flow(1);
 		run(flow, 1);
-		info = new DispatchInfo(Set.of(), Set.of(FIRST), Map.of(), Set.of());
+		info = dispatch(Set.of(), Set.of(FIRST), Map.of(), Set.of());
 		run(flow, 8);
 		// 手上的步驟做完才離開
 		assertThat(reports).filteredOn(report -> report.contains(FIRST))
@@ -113,7 +116,7 @@ class LotFlowTest {
 					"LOT_COMPLETED WET-01 " + FIRST + " 1 WET-PREOX");
 
 		reports.clear();
-		info = new DispatchInfo(Set.of(), Set.of(), Map.of(FIRST, new WaitingLot(2, false)), Set.of());
+		info = dispatch(Set.of(), Set.of(), Map.of(FIRST, new WaitingLot(2, false)), Set.of());
 		run(flow, 3);
 		assertThat(reports).contains("LOT_STARTED FURN-01 " + FIRST + " 2 FURN-PADOX");
 	}
@@ -122,7 +125,7 @@ class LotFlowTest {
 	void lotReworkedWhileOnEquipmentRepeatsTheStep() {
 		LotFlow flow = flow(1);
 		run(flow, 1);
-		info = new DispatchInfo(Set.of(), Set.of(), Map.of(FIRST, new WaitingLot(1, false)), Set.of());
+		info = dispatch(Set.of(), Set.of(), Map.of(FIRST, new WaitingLot(1, false)), Set.of());
 		run(flow, 2);
 
 		assertThat(reports).containsExactly("LOT_STARTED WET-01 " + FIRST + " 1 WET-PREOX",
@@ -130,8 +133,50 @@ class LotFlowTest {
 	}
 
 	@Test
+	void restartedSimulatorFinishesLotsFromTheLastRun() {
+		LotFlow flow = flow(0);
+		flow.resume(fleet(), List.of(new InProcessLot("old-1", 1, false, "WET-01", now.plus(Duration.ofMinutes(2))),
+				new InProcessLot("late", 2, true, "FURN-01", now.minus(Duration.ofMinutes(5))),
+				new InProcessLot("old-2", 1, false, null, null)), now);
+		assertThat(flow.isOccupied(cleaner)).isTrue();
+
+		run(flow, 1);
+		// 停機期間就該出站的立刻出站
+		assertThat(reports).containsExactly("LOT_COMPLETED FURN-01 late 2 FURN-PADOX");
+
+		run(flow, 8);
+		assertThat(reports).contains("LOT_COMPLETED WET-01 old-1 1 WET-PREOX", "LOT_COMPLETED FURN-01 old-1 2 FURN-PADOX",
+				"LOT_COMPLETED FURN-01 old-2 2 FURN-PADOX")
+			.doesNotContain("LOT_STARTED WET-01 old-1 1 WET-PREOX");
+	}
+
+	@Test
+	void outdatedWaitingRecordDoesNotRepeatAStep() {
+		LotFlow flow = flow(0);
+		info = dispatch(Set.of(), Set.of(), Map.of("chip", new WaitingLot(1, true)), Set.of());
+		Instant fetchedAt = now;
+		for (int i = 0; i < 4; i++) {
+			flow.tick(fleet(), new DispatchInfo(fetchedAt, Set.of(), Set.of(), info.waitingLots(), Set.of(), List.of()), now);
+			now = now.plus(Duration.ofMinutes(1));
+		}
+
+		assertThat(reports).filteredOn(report -> report.contains("WET-01")).hasSize(2);
+	}
+
+	@Test
+	void idleEquipmentIsUsedOnlyWhenNoOtherIsRunning() {
+		SimulatedEquipment second = new SimulatedEquipment("WET-02", "LINE-04");
+		cleaner.changeStatus(Status.IDLE);
+		LotFlow flow = flow(2);
+		flow.tick(List.of(cleaner, second), DispatchInfo.EMPTY, now);
+
+		assertThat(reports).containsExactly("LOT_STARTED WET-02 " + FIRST + " 1 WET-PREOX",
+				"LOT_STARTED WET-01 " + SECOND + " 1 WET-PREOX");
+	}
+
+	@Test
 	void releasedLotGoesFirst() {
-		info = new DispatchInfo(Set.of(), Set.of(), Map.of("chip", new WaitingLot(1, true)), Set.of());
+		info = dispatch(Set.of(), Set.of(), Map.of("chip", new WaitingLot(1, true)), Set.of());
 		LotFlow flow = flow(2);
 		run(flow, 1);
 		info = DispatchInfo.EMPTY;
@@ -170,9 +215,9 @@ class LotFlowTest {
 		var route = List.of(new Step("WET", "WET-PREOX", 60), new Step("FURN", "FURN-PADOX", 300),
 				new Step("WET", "WET-PREGATE", 60), new Step("FURN", "FURN-GATEOX", 300));
 		LotFlow flow = lotFlow(0, route);
-		info = new DispatchInfo(Set.of(), Set.of(), Map.of("a", new WaitingLot(2, false)), Set.of());
+		info = dispatch(Set.of(), Set.of(), Map.of("a", new WaitingLot(2, false)), Set.of());
 		run(flow, 1);
-		info = new DispatchInfo(Set.of(), Set.of(),
+		info = dispatch(Set.of(), Set.of(),
 				Map.of("b", new WaitingLot(2, false), "c", new WaitingLot(3, false)), Set.of());
 		run(flow, 4);
 		assertThat(reports).noneMatch(report -> report.contains("WET-PREGATE"));
@@ -206,7 +251,7 @@ class LotFlowTest {
 		run(flow, 3);
 		assertThat(materials).containsExactly("PR-260515100000-001", "PR-260515100000-001", "PR-260515100000-002");
 
-		info = new DispatchInfo(Set.of(), Set.of(), Map.of(), Set.of("PR-260515100000-002"));
+		info = dispatch(Set.of(), Set.of(), Map.of(), Set.of("PR-260515100000-002"));
 		run(flow, 1);
 		assertThat(materials).last().isEqualTo("PR-260515100000-003");
 	}
@@ -217,14 +262,25 @@ class LotFlowTest {
 
 	/** 每次回報間隔 1 分鐘，標準時間的 1 小時也是 1 分鐘，所以 120 分鐘的步驟要 2 次。 */
 	private LotFlow lotFlow(int count, List<Step> route) {
-		var lots = new Lots(count, Duration.ofMinutes(1), Duration.ofMinutes(3), 2, 2, route);
-		return new LotFlow(lots, Duration.ofMinutes(1), this::record, Instant.parse("2026-05-15T10:00:00Z"));
+		var lots = new Lots(count, Duration.ofMinutes(1), Duration.ofMinutes(1), Duration.ofMinutes(3), 2, 2, route);
+		return new LotFlow(lots, this::record, now);
 	}
 
 	private void run(LotFlow flow, int ticks) {
 		for (int i = 0; i < ticks; i++) {
-			flow.tick(List.of(cleaner, furnace, scanner), info);
+			flow.tick(fleet(), new DispatchInfo(now, info.loanedEquipment(), info.heldLots(), info.waitingLots(),
+					info.blockedMaterials(), List.of()), now);
+			now = now.plus(Duration.ofMinutes(1));
 		}
+	}
+
+	private List<SimulatedEquipment> fleet() {
+		return List.of(cleaner, furnace, scanner);
+	}
+
+	private DispatchInfo dispatch(Set<String> loaned, Set<String> held, Map<String, WaitingLot> waiting,
+			Set<String> blocked) {
+		return new DispatchInfo(now, loaned, held, waiting, blocked, List.of());
 	}
 
 	private void record(SimulatedEquipment equipment, Type type, Map<String, Object> data) {

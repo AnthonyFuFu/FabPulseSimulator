@@ -20,6 +20,7 @@ public record SimulatorProperties(
 		@NotNull @Valid Mqtt mqtt,
 		@NotBlank String backendUrl,
 		@NotNull Duration interval,
+		@NotNull Duration dispatchInterval,
 		@Min(1) int metricEvery,
 		@Min(1) int statusChangeEvery,
 		@NotNull Scenario scenario,
@@ -33,10 +34,10 @@ public record SimulatorProperties(
 	}
 
 	/**
-	 * count 是同時在生產的批次數，hourLength 是標準時間的 1 小時在這裡代表多久，overtime 是超時情境多停留的時間，
+	 * count 是同時在生產的批次數，tick 是多久更新一次批次的進度，hourLength 是標準時間的 1 小時在這裡代表多久，overtime 是超時情境多停留的時間，
 	 * furnaceBatch 是爐管一次最多加工幾批，materialUses 是一批光阻可以曝光幾次。
 	 */
-	public record Lots(@Min(0) int count, @NotNull Duration hourLength, @NotNull Duration overtime,
+	public record Lots(@Min(0) int count, @NotNull Duration tick, @NotNull Duration hourLength, @NotNull Duration overtime,
 			@Min(1) int furnaceBatch, @Min(1) int materialUses, @NotEmpty List<@Valid Step> route) {
 
 	}

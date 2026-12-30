@@ -6,10 +6,14 @@ import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
+import com.fabpulse.simulator.DispatchInfo.InProcessLot;
 import com.fabpulse.simulator.DispatchInfo.WaitingLot;
 import com.fabpulse.simulator.EquipmentEvent.Status;
 import com.fabpulse.simulator.EquipmentEvent.Type;
@@ -34,9 +38,10 @@ class LotFlow {
 
 	private static final String WRONG_RECIPE = "WRONG-RECIPE";
 
-	private final SimulatorProperties.Lots properties;
+	/** 開始加工的訊息要一點時間才會記到後端，這段時間內查到的「等待中」是舊的。 */
+	private static final Duration REPORT_DELAY = Duration.ofSeconds(2);
 
-	private final Duration interval;
+	private final SimulatorProperties.Lots properties;
 
 	private final Reporter reporter;
 
@@ -46,6 +51,9 @@ class LotFlow {
 
 	private final List<SimulatedLot> lots = new ArrayList<>();
 
+	/** 情境指定不能進爐管的批次，後端查到它在等待也不接手。 */
+	private final Set<String> strandedLots = new HashSet<>();
+
 	private int created;
 
 	private boolean strandNextCleanedLot;
@@ -54,17 +62,33 @@ class LotFlow {
 
 	private String wrongRecipeEquipmentId;
 
-	LotFlow(SimulatorProperties.Lots properties, Duration interval, Reporter reporter, Instant startedAt) {
+	LotFlow(SimulatorProperties.Lots properties, Reporter reporter, Instant startedAt) {
 		this.properties = properties;
-		this.interval = interval;
 		this.reporter = reporter;
 		this.prefix = PREFIX.format(startedAt);
 		this.materials = new MaterialSupply(properties.materialUses(), startedAt);
-		refill();
+	}
+
+	/** 模擬器重新啟動後，接手上次還沒做完的批次；加工中的留在原本的設備，等待中的從等待的步驟繼續。 */
+	void resume(Collection<SimulatedEquipment> fleet, List<InProcessLot> inProcess, Instant now) {
+		for (InProcessLot item : inProcess) {
+			if (lots.stream().anyMatch(lot -> lot.id.equals(item.lotId())) || item.lotId().startsWith(prefix)) {
+				continue;
+			}
+			SimulatedLot lot = new SimulatedLot(item.lotId(), item.released());
+			lot.stepIndex = item.stepNo() - 1;
+			fleet.stream().filter(equipment -> equipment.id().equals(item.equipmentId())).findFirst().ifPresent(equipment -> {
+				lot.equipment = equipment;
+				lot.startedAt = now;
+				lot.recipe = lot.step().recipe();
+				lot.remainingTicks = item.dueAt() == null ? standardTicks(lot) : ticks(Duration.between(now, item.dueAt()));
+			});
+			lots.add(lot);
+		}
 	}
 
 	/** 停機或失聯的設備會停下手上的批次，恢復後繼續；借出的設備做完手上的批次就不再接新的。 */
-	void tick(Collection<SimulatedEquipment> fleet, DispatchInfo info) {
+	void tick(Collection<SimulatedEquipment> fleet, DispatchInfo info, Instant now) {
 		for (SimulatedLot lot : List.copyOf(lots)) {
 			if (lot.equipment != null && canWork(lot.equipment) && --lot.remainingTicks == 0) {
 				if (isDelayed(lot)) {
@@ -77,15 +101,16 @@ class LotFlow {
 			}
 		}
 		lots.removeIf(lot -> lot.equipment == null && info.heldLots().contains(lot.id));
-		info.waitingLots().forEach(this::accept);
+		info.waitingLots().forEach((lotId, waiting) -> accept(lotId, waiting, info.fetchedAt()));
 		refill();
 		for (SimulatedLot lot : lots) {
 			if (lot.equipment == null && !mustWaitForFurnace(lot)) {
 				fleet.stream()
-					.filter(equipment -> equipment.id().startsWith(lot.step().group() + "-") && canWork(equipment)
+					.filter(equipment -> equipment.id().startsWith(lot.step().group() + "-") && canStart(equipment)
 							&& !isOccupied(equipment) && !info.loanedEquipment().contains(equipment.id()))
-					.findFirst()
-					.ifPresent(equipment -> startWithBatch(lot, equipment, info));
+					// 待機的設備也能用，但優先用運轉中的
+					.min(Comparator.comparing(equipment -> equipment.status() == Status.IDLE))
+					.ifPresent(equipment -> startWithBatch(lot, equipment, info, now));
 			}
 		}
 	}
@@ -107,13 +132,17 @@ class LotFlow {
 	}
 
 	/** 依後端的紀錄接手批次；還在設備上的做完才會移動。人員投的批次排在最前面，展示時不用等。 */
-	private void accept(String lotId, WaitingLot waiting) {
+	private void accept(String lotId, WaitingLot waiting, Instant fetchedAt) {
+		if (strandedLots.contains(lotId)) {
+			return;
+		}
 		SimulatedLot lot = lots.stream().filter(item -> item.id.equals(lotId)).findFirst().orElseGet(() -> {
 			SimulatedLot accepted = new SimulatedLot(lotId, waiting.released());
 			lots.add(waiting.released() ? 0 : lots.size(), accepted);
 			return accepted;
 		});
-		if (lot.equipment == null) {
+		boolean upToDate = lot.startedAt == null || fetchedAt.isAfter(lot.startedAt.plus(REPORT_DELAY));
+		if (lot.equipment == null && upToDate) {
 			lot.stepIndex = waiting.stepNo() - 1;
 		}
 	}
@@ -150,19 +179,21 @@ class LotFlow {
 	}
 
 	/** 爐管一次加工好幾批，正在等同一步的批次一起進去；其他設備一次一批。 */
-	private void startWithBatch(SimulatedLot first, SimulatedEquipment equipment, DispatchInfo info) {
-		start(first, equipment, info);
+	private void startWithBatch(SimulatedLot first, SimulatedEquipment equipment, DispatchInfo info,
+			Instant now) {
+		start(first, equipment, info, now);
 		if (first.step().group().equals(FURNACE_GROUP)) {
 			lots.stream()
 				.filter(lot -> lot.equipment == null && lot.stepIndex == first.stepIndex)
 				.limit(properties.furnaceBatch() - 1L)
-				.forEach(lot -> start(lot, equipment, info));
+				.forEach(lot -> start(lot, equipment, info, now));
 		}
 	}
 
-	private void start(SimulatedLot lot, SimulatedEquipment equipment, DispatchInfo info) {
+	private void start(SimulatedLot lot, SimulatedEquipment equipment, DispatchInfo info, Instant now) {
 		lot.equipment = equipment;
-		lot.remainingTicks = ticks(properties.hourLength().multipliedBy(lot.step().minutes()).dividedBy(60));
+		lot.startedAt = now;
+		lot.remainingTicks = standardTicks(lot);
 		lot.recipe = lot.step().recipe();
 		if (equipment.id().equals(wrongRecipeEquipmentId)) {
 			wrongRecipeEquipmentId = null;
@@ -172,9 +203,13 @@ class LotFlow {
 		report(lot, Type.LOT_STARTED);
 	}
 
+	private int standardTicks(SimulatedLot lot) {
+		return ticks(properties.hourLength().multipliedBy(lot.step().minutes()).dividedBy(60));
+	}
+
 	/** 不足一次的部分捨去，正常加工才會在標準時間內出站。 */
 	private int ticks(Duration duration) {
-		return (int) Math.max(1, duration.dividedBy(interval));
+		return (int) Math.max(1, duration.dividedBy(properties.tick()));
 	}
 
 	private void complete(SimulatedLot lot) {
@@ -182,6 +217,7 @@ class LotFlow {
 		boolean stranded = strandNextCleanedLot && lot.step().group().equals(CLEANING_GROUP);
 		if (stranded) {
 			strandNextCleanedLot = false;
+			strandedLots.add(lot.id);
 		}
 		lot.equipment = null;
 		lot.stepIndex++;
@@ -197,6 +233,10 @@ class LotFlow {
 			data.put("materialLotId", lot.materialLotId);
 		}
 		reporter.report(lot.equipment, type, data);
+	}
+
+	private static boolean canStart(SimulatedEquipment equipment) {
+		return equipment.isConnected() && equipment.status() != Status.DOWN;
 	}
 
 	private static boolean canWork(SimulatedEquipment equipment) {
@@ -222,6 +262,9 @@ class LotFlow {
 		private SimulatedEquipment equipment;
 
 		private int remainingTicks;
+
+		/** 最近一次開始加工的時間；還沒加工過是 null。 */
+		private Instant startedAt;
 
 		private String recipe;
 

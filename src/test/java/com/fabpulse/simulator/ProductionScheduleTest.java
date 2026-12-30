@@ -24,7 +24,7 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.boot.test.context.ConfigDataApplicationContextInitializer;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 
-/** 用 application.yml 的設定模擬兩天的生產，確認正常情況下不會有批次超時或等到超過時限。 */
+/** 用 application.yml 的設定模擬一天的生產，確認正常情況下不會有批次超時或等到超過時限。 */
 class ProductionScheduleTest {
 
 	/** 與後端 fabpulse.sql 的 max_queue_minutes 相同。 */
@@ -32,10 +32,10 @@ class ProductionScheduleTest {
 
 	private static final Set<String> LIMITED_GROUPS = Set.of("FURN", "ETCH");
 
-	private static final Duration PERIOD = Duration.ofHours(48);
+	private static final Duration PERIOD = Duration.ofHours(24);
 
 	/** 每隔這段時間由人員一次投滿 5 批。 */
-	private static final Duration RELEASE_EVERY = Duration.ofHours(3);
+	private static final Duration RELEASE_EVERY = Duration.ofMinutes(30);
 
 	private final Map<String, WaitingLot> waiting = new HashMap<>();
 
@@ -51,6 +51,9 @@ class ProductionScheduleTest {
 
 	private SimulatorProperties properties;
 
+	/** 和真正的查詢一樣，每隔一段時間才更新。 */
+	private DispatchInfo info;
+
 	@Test
 	void normalProductionStaysWithinTheLimits() {
 		new ApplicationContextRunner().withInitializer(new ConfigDataApplicationContextInitializer())
@@ -60,15 +63,21 @@ class ProductionScheduleTest {
 		Instant end = now.plus(PERIOD);
 		Map<String, Instant> releasedAt = new HashMap<>();
 		for (int tick = 0; now.isBefore(end); tick++) {
-			if (tick % RELEASE_EVERY.dividedBy(properties.interval()) == 0) {
+			if (tick % RELEASE_EVERY.dividedBy(properties.lots().tick()) == 0) {
 				for (int i = 0; i < 5; i++) {
 					String lotId = "chip-%d-%d".formatted(tick, i);
 					waiting.put(lotId, new WaitingLot(1, true));
 					releasedAt.put(lotId, now);
 				}
 			}
-			simulator.tick();
-			now = now.plus(properties.interval());
+			if (tick % properties.dispatchInterval().dividedBy(properties.lots().tick()) == 0) {
+				info = new DispatchInfo(now, Set.of(), Set.of(), Map.copyOf(waiting), Set.of(), List.of());
+			}
+			if (tick % properties.interval().dividedBy(properties.lots().tick()) == 0) {
+				simulator.tick();
+			}
+			simulator.moveLots();
+			now = now.plus(properties.lots().tick());
 		}
 		completedAt.forEach((key, at) -> {
 			String lotId = key.substring(0, key.lastIndexOf(' '));
@@ -78,7 +87,7 @@ class ProductionScheduleTest {
 		});
 
 		assertThat(violations).isEmpty();
-		assertThat(releasedCycles).hasSizeGreaterThan(60).allMatch(cycle -> cycle.compareTo(Duration.ofHours(1)) < 0);
+		assertThat(releasedCycles).hasSizeGreaterThan(60).allMatch(cycle -> cycle.compareTo(Duration.ofMinutes(10)) < 0);
 	}
 
 	private EquipmentSimulator simulator() {
@@ -89,7 +98,7 @@ class ProductionScheduleTest {
 			return null;
 		}).given(publisher).publish(any());
 		DispatchClient dispatch = mock(DispatchClient.class);
-		given(dispatch.info()).willAnswer(call -> new DispatchInfo(Set.of(), Set.of(), Map.copyOf(waiting), Set.of()));
+		given(dispatch.info()).willAnswer(call -> info);
 		Clock clock = mock(Clock.class);
 		given(clock.instant()).willAnswer(call -> now);
 		return new EquipmentSimulator(properties, publisher, dispatch, clock);

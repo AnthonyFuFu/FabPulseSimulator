@@ -19,6 +19,8 @@ simulator:
   backend-url: ${BACKEND_URL:http://localhost:8080}
   # 每台設備回報的間隔
   interval: ${SIMULATOR_INTERVAL:5s}
+  # 多久向後端查詢一次
+  dispatch-interval: 2s
   # 每回報幾次，附帶一次感測數值
   metric-every: 3
   # 每回報幾次，換下一台設備待機，其他設備維持運轉
@@ -50,14 +52,16 @@ simulator:
   lots:
     # 同時在生產的批次數；做完一批就補上新的一批
     count: 6
-    # 標準時間的 1 小時在這裡代表多久；真實的 1 小時縮成 1 分鐘，必須與後端的 fabpulse.lot.hour-length 相同
-    hour-length: ${LOT_HOUR_LENGTH:1m}
+    # 多久更新一次批次的進度
+    tick: 1s
+    # 標準時間的 1 小時在這裡代表多久；真實的 1 小時縮成 10 秒，必須與後端的 fabpulse.lot.hour-length 相同
+    hour-length: ${LOT_HOUR_LENGTH:10s}
     # process-overtime 情境讓批次多停留多久
-    overtime: 2m
+    overtime: 40s
     # 爐管一次最多加工幾批；SMT2020 的爐管一次 125 到 150 片，每批 25 片
     furnace-batch: 6
     # 每批光阻曝光幾次後換下一批
-    material-uses: 12
+    material-uses: 60
     # 必須與後端 fabpulse.sql 的製程流程一致，依序為第 1 步到第 16 步；minutes 是真實的標準時間
     route:
       - { group: WET, recipe: WET-PREOX, minutes: 18 }

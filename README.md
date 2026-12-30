@@ -44,7 +44,7 @@ curl -X POST http://localhost:8090/api/v1/scenarios/normal-operation
 | `invalid-payload` | 送出 4 種無法處理的訊息 |
 | `process-drift` | 指定設備的溫度逐漸升高，約 1 到 4 分鐘後超出管制界限，直到恢復正常 |
 | `wrong-recipe` | 指定設備的下一個批次使用錯誤的配方，後端會扣留這個批次 |
-| `process-overtime` | 下一個該出站的批次多停留約 2 分鐘，後端會建立加工超時的警報；有人員投的批次時優先選它 |
+| `process-overtime` | 下一個該出站的批次多停留約 40 秒，後端會建立加工超時的警報；有人員投的批次時優先選它 |
 | `queue-time-exceeded` | 下一個清洗完的批次不會進入爐管，約 10 到 15 分鐘後被扣留 |
 
 沒有指定設備時使用 ETCH-01。也可以用環境變數 `SIMULATOR_SCENARIO` 指定一啟動就執行的情境。
@@ -53,11 +53,11 @@ curl -X POST http://localhost:8090/api/v1/scenarios/normal-operation
 
 ## 觀看一批晶圓從投片到完成
 
-最快的方法是在網站的「模擬」頁自己投一批，大約 30 到 50 分鐘 完成；每一站的時間依真實的標準時間縮短，1 小時縮成 1 分鐘，最久的是爐管。
+最快的方法是在網站的「模擬」頁自己投一批，大約 5 到 8 分鐘完成；每一站的時間依真實的標準時間縮短，1 小時縮成 10 秒，最久的是爐管。
 
 不投片時，模擬器也會自動投入。打開網站的「批次」頁，點進任何一批，就能看到它依序經過 16 個步驟，最後變成「已完成」。
 
-想要更快時，把 `LOT_HOUR_LENGTH` 設成 `10s`、`SIMULATOR_INTERVAL` 設成 `1s`，約 5 到 9 分鐘完成一批。後端的 `LOT_HOUR_LENGTH` 也要設成一樣，否則倒數會不準。STS 的設定位置是 `Run Configurations → Environment`。
+要調整速度時改 `LOT_HOUR_LENGTH`，例如 `1m` 是 1 小時縮成 1 分鐘，一批約 30 到 50 分鐘。後端的 `LOT_HOUR_LENGTH` 也要設成一樣，否則倒數會不準。STS 的設定位置是 `Run Configurations → Environment`。
 
 ## 設定
 
@@ -68,7 +68,7 @@ curl -X POST http://localhost:8090/api/v1/scenarios/normal-operation
 | `BACKEND_URL` | 後端位址，用來查詢投片、借用、扣留、重工與停用的原料 | `http://localhost:8080` |
 | `SIMULATOR_PORT` | 觸發情境用的埠 | `8090` |
 | `SIMULATOR_INTERVAL` | 每台設備回報的間隔 | `5s` |
-| `LOT_HOUR_LENGTH` | 標準時間的 1 小時代表多久，必須與後端相同 | `1m` |
+| `LOT_HOUR_LENGTH` | 標準時間的 1 小時代表多久，必須與後端相同 | `10s` |
 | `SIMULATOR_SCENARIO` | 啟動後立刻執行的情境 | `normal-operation` |
 | `SIMULATOR_TARGET` | 情境沒有指定設備時使用的設備 | `ETCH-01` |
 | `SIMULATOR_EVENT_DELAY` | `delayed-event` 的延遲時間 | `10m` |
@@ -85,9 +85,11 @@ curl -X POST http://localhost:8090/api/v1/scenarios/normal-operation
 | 批次判定重工 | 回到產線，從後端指定的曝光步驟重做 |
 | 原料批號停用 | 下一次曝光換新的一批光阻 |
 
+重新啟動後，模擬器會向後端查詢還在產線上的批次並接手：加工中的留在原本的設備做完，等待中的從等待的步驟繼續。後端還沒啟動時最多等 1 分鐘，之後先投入新的批次，連上後再接手。
+
 後端連不上時沿用上一次的結果，但不會加入投片與重工的批次，避免重複加工。
 
-曝光步驟會回報光阻批號 `materialLotId`，每批用 12 次就換下一批。
+曝光步驟會回報光阻批號 `materialLotId`，每批用 60 次就換下一批。
 
 設備清單與製程流程在 `src/main/resources/application.yml`，必須與後端 `fabpulse.sql` 一致，否則訊息會被拒收或批次被扣留。
 
