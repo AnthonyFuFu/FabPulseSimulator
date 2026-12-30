@@ -18,13 +18,14 @@ import org.springframework.validation.annotation.Validated;
 @ConfigurationProperties("simulator")
 public record SimulatorProperties(
 		@NotNull @Valid Mqtt mqtt,
+		@NotBlank String backendUrl,
 		@NotNull Duration interval,
 		@Min(1) int metricEvery,
 		@Min(1) int statusChangeEvery,
 		@NotNull Scenario scenario,
 		@NotBlank String targetEquipment,
 		@NotNull Duration eventDelay,
-		@NotEmpty @Valid List<Equipment> equipment,
+		@NotEmpty List<@Valid Equipment> equipment,
 		@NotNull @Valid Lots lots) {
 
 	public record Equipment(@NotBlank String id, @NotBlank String line) {
@@ -32,7 +33,7 @@ public record SimulatorProperties(
 	}
 
 	/** count 是同時在生產的批次數，processingTicks 是每一步要回報幾次才完成。 */
-	public record Lots(@Min(0) int count, @Min(1) int processingTicks, @NotEmpty @Valid List<Step> route) {
+	public record Lots(@Min(0) int count, @Min(1) int processingTicks, @NotEmpty List<@Valid Step> route) {
 
 	}
 

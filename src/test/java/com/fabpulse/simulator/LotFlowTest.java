@@ -6,6 +6,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import com.fabpulse.simulator.EquipmentEvent.Status;
 import com.fabpulse.simulator.EquipmentEvent.Type;
@@ -23,6 +24,8 @@ class LotFlowTest {
 	private final SimulatedEquipment cleaner = new SimulatedEquipment("WET-01", "LINE-04");
 
 	private final SimulatedEquipment furnace = new SimulatedEquipment("FURN-01", "LINE-04");
+
+	private Set<String> loanedIds = Set.of();
 
 	private final List<String> reports = new ArrayList<>();
 
@@ -77,6 +80,20 @@ class LotFlowTest {
 					"LOT_COMPLETED WET-01 " + FIRST + " 1 WRONG-RECIPE");
 	}
 
+	@Test
+	void loanedEquipmentFinishesItsLotButTakesNoNewOne() {
+		LotFlow flow = flow(2);
+		run(flow, 1);
+		loanedIds = Set.of("WET-01");
+		run(flow, 10);
+
+		assertThat(reports).contains("LOT_COMPLETED WET-01 " + FIRST + " 1 WET-PREOX").noneMatch(report -> report.contains(SECOND));
+
+		loanedIds = Set.of();
+		run(flow, 1);
+		assertThat(reports).last().isEqualTo("LOT_STARTED WET-01 " + SECOND + " 1 WET-PREOX");
+	}
+
 	private LotFlow flow(int count) {
 		var route = List.of(new Step("WET", "WET-PREOX"), new Step("FURN", "FURN-PADOX"));
 		return new LotFlow(new Lots(count, 2, route), this::record, Instant.parse("2026-05-15T10:00:00Z"));
@@ -84,7 +101,7 @@ class LotFlowTest {
 
 	private void run(LotFlow flow, int ticks) {
 		for (int i = 0; i < ticks; i++) {
-			flow.tick(List.of(cleaner, furnace));
+			flow.tick(List.of(cleaner, furnace), loanedIds);
 		}
 	}
 

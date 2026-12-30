@@ -38,6 +38,8 @@ class EquipmentSimulator {
 
 	private final EventPublisher publisher;
 
+	private final LoanedEquipment loanedEquipment;
+
 	private final Clock clock;
 
 	private final Map<String, SimulatedEquipment> fleet = new LinkedHashMap<>();
@@ -48,9 +50,11 @@ class EquipmentSimulator {
 
 	private long tick;
 
-	EquipmentSimulator(SimulatorProperties properties, EventPublisher publisher, Clock clock) {
+	EquipmentSimulator(SimulatorProperties properties, EventPublisher publisher, LoanedEquipment loanedEquipment,
+			Clock clock) {
 		this.properties = properties;
 		this.publisher = publisher;
+		this.loanedEquipment = loanedEquipment;
 		this.clock = clock;
 		properties.equipment().forEach(item -> fleet.put(item.id(), new SimulatedEquipment(item.id(), item.line())));
 		this.lotFlow = new LotFlow(properties.lots(), this::publish, clock.instant());
@@ -74,7 +78,7 @@ class EquipmentSimulator {
 		if (tick % properties.statusChangeEvery() == 0) {
 			idleNextEquipment();
 		}
-		lotFlow.tick(fleet.values());
+		lotFlow.tick(fleet.values(), loanedEquipment.ids());
 	}
 
 	synchronized void trigger(Scenario scenario, String equipmentId) {

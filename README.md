@@ -56,6 +56,7 @@ curl -X POST http://localhost:8090/api/v1/scenarios/normal-operation
 |---|---|---|
 | `MQTT_HOST`、`MQTT_PORT` | MQTT Broker 位址 | `localhost`、`1883` |
 | `MQTT_USERNAME`、`MQTT_PASSWORD` | Broker 需要登入時填寫 | 空白 |
+| `BACKEND_URL` | 後端位址，用來查詢借出的設備 | `http://localhost:8080` |
 | `SIMULATOR_PORT` | 觸發情境用的埠 | `8090` |
 | `SIMULATOR_INTERVAL` | 每台設備回報的間隔 | `5s` |
 | `SIMULATOR_SCENARIO` | 啟動後立刻執行的情境 | `normal-operation` |
@@ -63,6 +64,8 @@ curl -X POST http://localhost:8090/api/v1/scenarios/normal-operation
 | `SIMULATOR_EVENT_DELAY` | `delayed-event` 的延遲時間 | `10m` |
 
 同時有 6 個批次依製程流程在設備之間移動，每一步約 3 分鐘，做完就補上新的一批。
+
+模擬器同時扮演派工的角色：每次回報前向後端查詢借用，借出或已經到借用時間的設備不會再收到批次。後端連不上時沿用上一次的結果。
 
 設備清單與製程流程在 `src/main/resources/application.yml`，必須與後端 `fabpulse.sql` 一致，否則訊息會被拒收或批次被扣留。
 

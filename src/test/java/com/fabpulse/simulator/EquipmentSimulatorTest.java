@@ -190,11 +190,12 @@ class EquipmentSimulatorTest {
 
 	private EquipmentSimulator simulator(Scenario scenario) {
 		var properties = new SimulatorProperties(new SimulatorProperties.Mqtt("localhost", 1883, "", ""),
-				Duration.ofSeconds(5), 2, 4, scenario, "ETCH-01", Duration.ofMinutes(10),
+				"http://localhost:8080", Duration.ofSeconds(5), 2, 4, scenario, "ETCH-01", Duration.ofMinutes(10),
 				List.of(new SimulatorProperties.Equipment("ETCH-01", "LINE-01"),
 						new SimulatorProperties.Equipment("CVD-01", "LINE-01")),
 				new SimulatorProperties.Lots(0, 1, List.of(new SimulatorProperties.Step("ETCH", "ETCH-STI"))));
-		return new EquipmentSimulator(properties, publisher, Clock.fixed(NOW, ZoneOffset.UTC));
+		Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
+		return new EquipmentSimulator(properties, publisher, new LoanedEquipment(properties, clock), clock);
 	}
 
 	private static class RecordingPublisher implements EventPublisher {

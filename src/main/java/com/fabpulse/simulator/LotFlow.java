@@ -7,6 +7,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import com.fabpulse.simulator.EquipmentEvent.Status;
 import com.fabpulse.simulator.EquipmentEvent.Type;
@@ -50,8 +51,8 @@ class LotFlow {
 		}
 	}
 
-	/** 停機或失聯的設備會停下手上的批次，恢復後繼續。 */
-	void tick(Collection<SimulatedEquipment> fleet) {
+	/** 停機或失聯的設備會停下手上的批次，恢復後繼續；借出的設備做完手上的批次就不再接新的。 */
+	void tick(Collection<SimulatedEquipment> fleet, Set<String> loanedIds) {
 		for (SimulatedLot lot : List.copyOf(lots)) {
 			if (lot.equipment != null && canWork(lot.equipment) && --lot.remainingTicks == 0) {
 				complete(lot);
@@ -61,7 +62,7 @@ class LotFlow {
 			if (lot.equipment == null) {
 				fleet.stream()
 					.filter(equipment -> equipment.id().startsWith(lot.step().group() + "-") && canWork(equipment)
-							&& !isOccupied(equipment))
+							&& !isOccupied(equipment) && !loanedIds.contains(equipment.id()))
 					.findFirst()
 					.ifPresent(equipment -> start(lot, equipment));
 			}
