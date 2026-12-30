@@ -1,0 +1,39 @@
+spring:
+  application:
+    name: FabPulseSimulator
+  mvc:
+    problemdetails:
+      enabled: true
+
+server:
+  port: ${SIMULATOR_PORT:8090}
+
+simulator:
+  mqtt:
+    host: ${MQTT_HOST:localhost}
+    port: ${MQTT_PORT:1883}
+    # Broker 沒有要求登入時留空
+    username: ${MQTT_USERNAME:}
+    password: ${MQTT_PASSWORD:}
+  # 每台設備回報的間隔
+  interval: ${SIMULATOR_INTERVAL:5s}
+  # 每回報幾次，附帶一次感測數值
+  metric-every: 3
+  # 每回報幾次，輪流讓一台設備在 RUN 與 IDLE 之間切換
+  status-change-every: 6
+  # 啟動後立刻執行的情境
+  scenario: ${SIMULATOR_SCENARIO:normal-operation}
+  # 情境沒有指定設備時使用這一台
+  target-equipment: ${SIMULATOR_TARGET:ETCH-01}
+  # delayed-event 情境的延遲時間
+  event-delay: ${SIMULATOR_EVENT_DELAY:10m}
+  # 必須與後端 V3__seed_equipment.sql 登記的設備一致
+  equipment:
+    - { id: LITHO-01, line: LINE-01 }
+    - { id: ETCH-01, line: LINE-01 }
+    - { id: CVD-01, line: LINE-01 }
+    - { id: CMP-01, line: LINE-01 }
+    - { id: LITHO-02, line: LINE-02 }
+    - { id: ETCH-02, line: LINE-02 }
+    - { id: PVD-01, line: LINE-02 }
+    - { id: IMP-01, line: LINE-02 }

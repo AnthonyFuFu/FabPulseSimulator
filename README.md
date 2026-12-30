@@ -1,0 +1,70 @@
+# FabPulse 設備模擬器
+
+FabPulse 是模擬智慧工廠的設備監控與事件處理平台。這個程式模擬 8 台虛構設備，定時用 MQTT 送出設備事件，並可手動觸發停機、失聯、重複訊息等情境。這是 MQTT 模擬，不是 SECS/GEM 或 OPC UA，也沒有連接真實設備。
+
+| 專案 | 內容 |
+|---|---|
+| [FabPulseSimulator](https://github.com/AnthonyFuFu/FabPulseSimulator)（這裡） | 設備模擬器 |
+| [FabPulse](https://github.com/AnthonyFuFu/FabPulse) | Spring Boot 後端 |
+| [fab-pulse](https://github.com/AnthonyFuFu/fab-pulse) | React 前端 |
+| [ApplicationDelivery](https://github.com/AnthonyFuFu/ApplicationDelivery) | 本機 Docker Compose，以及之後的 Kubernetes 部署設定 |
+
+完整規格見 [FABPULSE_PROJECT_SPEC.md](https://github.com/AnthonyFuFu/FabPulse/blob/master/FABPULSE_PROJECT_SPEC.md)。
+
+使用 Java 21、Spring Boot 4.2.1、HiveMQ MQTT Client 1.4。
+
+## 啟動
+
+1. 依 [FabPulse](https://github.com/AnthonyFuFu/FabPulse) 的說明啟動 MQTT Broker 與後端。後端要先啟動，否則第一次執行時，後端連線前的訊息不會被保留。
+2. 啟動模擬器：
+   - **STS**：`File → Import → Existing Maven Projects`，選這個資料夾，再對 `SimulatorApplication` 按右鍵選 `Run As → Spring Boot App`。
+   - **指令**：`./mvnw spring-boot:run`，Windows 改用 `mvnw.cmd`。
+
+模擬器會自動開始回報，每台設備每 5 秒一次。打開 http://localhost:8080/api/v1/equipment/ETCH-01/events 可以看到後端收到的事件。
+
+## 觸發測試情境
+
+模擬器啟動後，可以隨時觸發情境：
+
+```bash
+curl -X POST http://localhost:8090/api/v1/scenarios/equipment-down
+curl -X POST "http://localhost:8090/api/v1/scenarios/equipment-down?equipmentId=CMP-01"
+curl -X POST http://localhost:8090/api/v1/scenarios/normal-operation
+```
+
+| 情境 | 內容 |
+|---|---|
+| `normal-operation` | 全部設備恢復連線與正常運作 |
+| `equipment-down` | 指定設備停機並送出警報，直到恢復正常 |
+| `equipment-disconnected` | 指定設備停止回報，直到恢復正常 |
+| `duplicate-event` | 同一個事件送出 3 次 |
+| `delayed-event` | 送出一筆 10 分鐘前發生的事件 |
+| `out-of-order-event` | 較新的 RUN 先送達，較舊的 IDLE 後送達 |
+| `rapid-state-flapping` | 短時間內在 DOWN 與 RUN 之間切換 5 次 |
+| `invalid-payload` | 送出 4 種無法處理的訊息 |
+
+沒有指定設備時使用 ETCH-01。也可以用環境變數 `SIMULATOR_SCENARIO` 指定一啟動就執行的情境。
+
+情境的觸發網址沒有登入保護，只供本機展示，不要對外公開。
+
+## 設定
+
+| 環境變數 | 說明 | 預設值 |
+|---|---|---|
+| `MQTT_HOST`、`MQTT_PORT` | MQTT Broker 位址 | `localhost`、`1883` |
+| `MQTT_USERNAME`、`MQTT_PASSWORD` | Broker 需要登入時填寫 | 空白 |
+| `SIMULATOR_PORT` | 觸發情境用的埠 | `8090` |
+| `SIMULATOR_INTERVAL` | 每台設備回報的間隔 | `5s` |
+| `SIMULATOR_SCENARIO` | 啟動後立刻執行的情境 | `normal-operation` |
+| `SIMULATOR_TARGET` | 情境沒有指定設備時使用的設備 | `ETCH-01` |
+| `SIMULATOR_EVENT_DELAY` | `delayed-event` 的延遲時間 | `10m` |
+
+設備清單在 `src/main/resources/application.yml`，必須與後端登記的設備一致，否則訊息會被拒收。
+
+## 測試
+
+```bash
+./mvnw verify
+```
+
+測試不需要 Docker。

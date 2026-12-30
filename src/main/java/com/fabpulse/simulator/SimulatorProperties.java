@@ -1,0 +1,47 @@
+package com.fabpulse.simulator;
+
+import java.time.Duration;
+import java.util.List;
+
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotEmpty;
+import jakarta.validation.constraints.NotNull;
+
+import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.util.StringUtils;
+import org.springframework.validation.annotation.Validated;
+
+@Validated
+@ConfigurationProperties("simulator")
+public record SimulatorProperties(
+		@NotNull @Valid Mqtt mqtt,
+		@NotNull Duration interval,
+		@Min(1) int metricEvery,
+		@Min(1) int statusChangeEvery,
+		@NotNull Scenario scenario,
+		@NotBlank String targetEquipment,
+		@NotNull Duration eventDelay,
+		@NotEmpty @Valid List<Equipment> equipment) {
+
+	public record Equipment(@NotBlank String id, @NotBlank String line) {
+
+	}
+
+	public record Mqtt(@NotBlank String host, @Min(1) @Max(65_535) int port, String username, String password) {
+
+		boolean hasCredentials() {
+			return StringUtils.hasText(username);
+		}
+
+		/** record 預設的 toString 會印出密碼。 */
+		@Override
+		public String toString() {
+			return host + ":" + port;
+		}
+
+	}
+
+}
